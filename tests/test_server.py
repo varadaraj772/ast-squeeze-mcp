@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from conftest import call_tool, call_tool_error
 
-from ast_squeeze_mcp.server import create_server
+from ast_squeeze_mcp.db import Database
+from ast_squeeze_mcp.search import rrf_fuse
+from ast_squeeze_mcp.server import blast_verdict, create_server
 
 
 def test_lists_exact_tool_surface(server):
@@ -170,6 +174,187 @@ def test_index_repo_enforces_ram_floor(server, repo: Path):
         {"repo_path": str(repo), "min_free_ram_mb": 10_000_000},
     )
     assert "Insufficient free RAM" in message
+
+
+def test_auto_sync_refreshes_dirty_files(server, repo: Path):
+    first = call_tool(server, "index_repo", {"repo_path": str(repo)})
+    assert first["git_head"] is None
+
+    core = repo / "pkg" / "core.py"
+    core.write_text(
+        core.read_text(encoding="utf-8") + "\n\ndef auto_sync_new_symbol():\n    return 7\n",
+        encoding="utf-8",
+    )
+    fresh = call_tool(server, "search_symbols", {"query": "auto_sync_new_symbol"})
+    assert fresh["count"] == 1
+    assert fresh["stale"] is False
+    assert fresh["auto_synced"] is True
+    assert fresh["sync_ms"] < 10.0
+
+    old = call_tool(server, "search_symbols", {"query": "auto_sync_new_symbol"})
+    assert old["count"] == 1
+
+    core.write_text(
+        core.read_text(encoding="utf-8") + "\n\ndef another_dirty_symbol():\n    return 8\n",
+        encoding="utf-8",
+    )
+    stale = call_tool(
+        server,
+        "search_symbols",
+        {"query": "another_dirty_symbol", "auto_sync": False},
+    )
+    assert stale["count"] == 0
+    assert stale["stale"] is True
+    assert stale["auto_synced"] is False
+
+    refreshed = call_tool(
+        server,
+        "find_callers",
+        {"symbol_name": "another_dirty_symbol", "auto_sync": True},
+    )
+    assert refreshed["verdict"] == "INFO"
+    assert refreshed["stale"] is False
+
+    (repo / "pkg" / "util.py").unlink()
+    deleted = call_tool(
+        server,
+        "search_symbols",
+        {"query": "unique_util_marker", "auto_sync": True},
+    )
+    assert deleted["count"] == 0
+    assert deleted["auto_synced"] is True
+    assert deleted["stale"] is False
+
+
+def test_blast_radius_verdicts_and_resolution_tiers(server, repo: Path):
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+
+    safe = call_tool(server, "analyze_blast_radius", {"symbol_name": "unused"})
+    assert safe["verdict"] == "SAFE"
+    assert safe["total_affected"] == 0
+
+    caution = call_tool(
+        server, "analyze_blast_radius", {"symbol_name": "load_file", "max_depth": 3}
+    )
+    assert caution["verdict"] == "CAUTION"
+    assert 3 <= caution["total_affected"] <= 10
+    assert all(node["resolution_tier"] for level in caution["levels"] for node in level["symbols"])
+
+    missing = call_tool(server, "analyze_blast_radius", {"symbol_name": "never_defined_xyz"})
+    assert missing["verdict"] == "NOT_FOUND"
+    assert missing["found"] is False
+
+    assert blast_verdict(True, 2, 1) == "SAFE"
+    assert blast_verdict(True, 3, 1) == "CAUTION"
+    assert blast_verdict(True, 11, 2) == "CAUTION"
+    assert blast_verdict(True, 11, 3) == "UNSAFE"
+    assert blast_verdict(False, 0, 0) == "NOT_FOUND"
+
+
+def test_unsafe_blast_radius_across_three_files(tmp_path: Path):
+    root = tmp_path / "graph"
+    root.mkdir()
+    (root / "target.py").write_text("def target(value):\n    return value\n", encoding="utf-8")
+    for index in range(3):
+        lines = ["from target import target", ""]
+        for caller in range(4):
+            lines.extend(
+                [
+                    f"def caller_{index}_{caller}(value):",
+                    "    return target(value)",
+                    "",
+                ]
+            )
+        (root / f"callers_{index}.py").write_text("\n".join(lines), encoding="utf-8")
+
+    db = Database(tmp_path / "graph.db")
+    server = create_server(database=db)
+    call_tool(server, "index_repo", {"repo_path": str(root)})
+    result = call_tool(
+        server,
+        "analyze_blast_radius",
+        {"symbol_name": "target", "max_depth": 1},
+    )
+    assert result["total_affected"] == 12
+    assert result["files_affected"] == 3
+    assert result["verdict"] == "UNSAFE"
+    assert all(
+        node["resolution_tier"] == "EXACT_IMPORT"
+        for level in result["levels"]
+        for node in level["symbols"]
+    )
+
+
+def test_git_head_provenance_is_recorded(monkeypatch, indexer, repo: Path, db: Database):
+    fake = subprocess.CompletedProcess(
+        args=["git", "rev-parse"], returncode=0, stdout="abc1234\n", stderr=""
+    )
+    monkeypatch.setattr("ast_squeeze_mcp.indexer.subprocess.run", lambda *a, **k: fake)
+    result = indexer.index_repo(repo)
+    assert result.git_head == "abc1234"
+    assert db.get_metadata(f"git_head:{repo.resolve()}") == "abc1234"
+    assert db.active_root() == str(repo.resolve())
+
+
+def test_find_callers_filters_import_collisions(server, link_repo: Path):
+    call_tool(server, "index_repo", {"repo_path": str(link_repo)})
+
+    orphan_callers = call_tool(server, "find_callers", {"symbol_name": "orphan_marker"})
+    assert orphan_callers["count"] == 1
+    assert orphan_callers["callers"][0]["resolution_tier"] == "NAME_FALLBACK"
+
+    ghost = call_tool(server, "find_callers", {"symbol_name": "ghost"})
+    assert ghost["found"] is True
+    assert ghost["count"] == 0
+
+    callees = call_tool(server, "find_callees", {"symbol_name": "use_auth"})
+    assert callees["callees"]
+    assert all(callee["resolution_tier"] == "EXACT_IMPORT" for callee in callees["callees"])
+    assert all(
+        str(callee["resolved_file_path"]).endswith("pkg/auth.py") for callee in callees["callees"]
+    )
+
+
+def test_hybrid_search_rrf_with_mock_vectors(monkeypatch, server, repo: Path):
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+    import ast_squeeze_mcp.search as search_module
+
+    monkeypatch.setattr(search_module, "available_ram_mb", lambda: 4_096)
+    monkeypatch.setattr(
+        search_module,
+        "_embed_texts",
+        lambda texts, embedder=None: [
+            [1.0, 0.0, 0.0] if "parse" in text.lower() else [0.0, 1.0, 0.0] for text in texts
+        ],
+    )
+    result = call_tool(
+        server,
+        "search_symbols",
+        {"query": "parse config", "mode": "hybrid", "limit": 5},
+    )
+    assert result["mode"] == "hybrid"
+    assert result["count"] >= 1
+    assert result["results"][0]["name"] == "parse_config"
+    assert result["results"][0]["dense_rank"] is not None
+    assert result["results"][0]["lexical_rank"] is not None
+
+    monkeypatch.setattr(search_module, "available_ram_mb", lambda: 256)
+    fallback = call_tool(
+        server,
+        "search_symbols",
+        {"query": "parse config", "mode": "hybrid", "limit": 5},
+    )
+    assert fallback["mode"] == "lexical"
+    assert "1024 MiB" in (fallback["fallback_reason"] or "")
+
+
+def test_rrf_fusion_math():
+    fused = rrf_fuse([1, 2, 3], [3, 1], k=60)
+    scores = dict(fused)
+    assert scores[1] == pytest.approx(1 / 61 + 1 / 62)
+    assert scores[3] == pytest.approx(1 / 63 + 1 / 61)
+    assert scores[2] == pytest.approx(1 / 62)
+    assert [symbol_id for symbol_id, _score in fused] == [1, 3, 2]
 
 
 def test_server_can_be_created_with_env_db(tmp_path: Path, monkeypatch):

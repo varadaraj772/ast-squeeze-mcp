@@ -108,6 +108,118 @@ const shout = (name) => greet(name);
 
 
 @pytest.fixture
+def link_repo(tmp_path: Path) -> Path:
+    root = tmp_path / "link_repo"
+    (root / "pkg").mkdir(parents=True)
+    (root / "web").mkdir()
+    (root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "pkg" / "auth.py").write_text(
+        """def validate(value):
+    return value
+
+
+def auth_helper():
+    return validate(1)
+
+
+class AuthService:
+    def validate(self):
+        return 1
+
+    def check(self):
+        return self.validate()
+""",
+        encoding="utf-8",
+    )
+    (root / "pkg" / "billing.py").write_text(
+        """def validate(value):
+    return value + 10
+
+
+def helper():
+    return 1
+
+
+def ghost():
+    return 2
+
+
+class BillingService:
+    def validate(self):
+        return 3
+""",
+        encoding="utf-8",
+    )
+    (root / "pkg" / "consumer.py").write_text(
+        """from pkg.auth import validate as v
+import pkg.auth as auth
+from .auth import validate as rv
+
+
+def use_auth(value):
+    return v(value) + auth.validate(value) + rv(value)
+""",
+        encoding="utf-8",
+    )
+    (root / "pkg" / "billing_consumer.py").write_text(
+        """from pkg.billing import validate as bv
+
+
+def use_billing(value):
+    return bv(value)
+""",
+        encoding="utf-8",
+    )
+    (root / "pkg" / "orphan.py").write_text(
+        "def orphan_marker():\n    return 9\n", encoding="utf-8"
+    )
+    (root / "pkg" / "loose.py").write_text(
+        "def loose():\n    return orphan_marker()\n", encoding="utf-8"
+    )
+    (root / "pkg" / "missing.py").write_text(
+        """from pkg.auth import ghost as g
+
+
+def call_missing():
+    return g()
+""",
+        encoding="utf-8",
+    )
+    (root / "pkg" / "precedence.py").write_text(
+        """from pkg.billing import helper
+
+
+def helper():
+    return 2
+
+
+def call_local():
+    return helper()
+""",
+        encoding="utf-8",
+    )
+    (root / "web" / "math.ts").write_text(
+        "export function multiply(a: number, b: number) { return a * b; }\n",
+        encoding="utf-8",
+    )
+    (root / "web" / "other.ts").write_text(
+        "export function multiply(a: number, b: number) { return a + b; }\n",
+        encoding="utf-8",
+    )
+    (root / "web" / "use.ts").write_text(
+        "import { multiply as mul } from './math';\n"
+        "export function use_math(n: number) { return mul(n, 2); }\n",
+        encoding="utf-8",
+    )
+    (root / "web" / "namespace.ts").write_text(
+        "import * as math from './math';\n"
+        "export function use_namespace(n: number) { return math.multiply(n, 3); }\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+@pytest.fixture
 def db(tmp_path: Path) -> Database:
     return Database(tmp_path / "index.db")
 

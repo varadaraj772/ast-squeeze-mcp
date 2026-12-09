@@ -1,0 +1,7 @@
+include README.md
+include LICENSE
+include pyproject.toml
+recursive-include skills *.md
+recursive-include docs *.svg
+recursive-include benchmarks *.py *.json
+recursive-include tests *.py

@@ -76,6 +76,9 @@ def test_memory_stays_flat_across_index_and_compression_cycles(tmp_path: Path):
         assert result.aborted is False
         log_out = compress_terminal_output(log_text, max_tokens=600)
         json_out = compress_json(json_text, max_tokens=500)
+        scan = indexer.fast_changes(repo)
+        assert scan.is_dirty is False
+        assert scan.elapsed_ms < 50.0
         assert count_tokens(log_out) <= 700
         assert count_tokens(json_out) <= 600
         assert count_tokens(log_out) < count_tokens(log_text)

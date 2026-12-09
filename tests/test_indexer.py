@@ -170,6 +170,117 @@ def test_row_caps_force_smaller_batches(tmp_path: Path, repo: Path, db: Database
     assert db.stats()["symbols"] == result.symbols_indexed
 
 
+def test_import_aliases_resolve_to_exact_modules(indexer: Indexer, link_repo: Path, db: Database):
+    result = indexer.index_repo(link_repo)
+    assert result.resolution_counts["EXACT_IMPORT"] >= 6
+    assert result.resolution_counts["SAME_CLASS_OR_FILE"] >= 2
+    assert result.resolution_counts["NAME_FALLBACK"] >= 1
+    assert result.resolution_counts["UNRESOLVED"] >= 1
+
+    use_auth = db.symbol_index_for_name("use_auth")[0]
+    rows = db.callee_rows_by_caller_ids([int(use_auth["id"])], limit=20)
+    assert rows
+    assert all(row["resolution_tier"] == "EXACT_IMPORT" for row in rows)
+    assert all(str(row["resolved_file_path"]).endswith("pkg/auth.py") for row in rows)
+
+    use_billing = db.symbol_index_for_name("use_billing")[0]
+    rows = db.callee_rows_by_caller_ids([int(use_billing["id"])], limit=20)
+    assert rows and all(str(row["resolved_file_path"]).endswith("pkg/billing.py") for row in rows)
+
+    for caller_name in ("use_math", "use_namespace"):
+        caller = db.symbol_index_for_name(caller_name)[0]
+        rows = db.callee_rows_by_caller_ids([int(caller["id"])], limit=20)
+        assert rows
+        assert all(row["resolution_tier"] == "EXACT_IMPORT" for row in rows)
+        assert all(str(row["resolved_file_path"]).endswith("web/math.ts") for row in rows)
+
+    with db.connect() as conn:
+        imports = conn.execute(
+            "SELECT alias, target_path FROM imports WHERE alias = 'v'"
+        ).fetchall()
+    assert imports and str(imports[0]["target_path"]).endswith("pkg/auth.py")
+
+
+def test_resolution_tier_precedence_and_false_positive_filter(
+    indexer: Indexer, link_repo: Path, db: Database
+):
+    indexer.index_repo(link_repo)
+
+    check = db.symbol_index_for_name("AuthService.check")[0]
+    rows = db.callee_rows_by_caller_ids([int(check["id"])], limit=10)
+    assert rows[0]["resolution_tier"] == "SAME_CLASS_OR_FILE"
+    assert rows[0]["resolved_qualified_name"] == "AuthService.validate"
+
+    local = db.symbol_index_for_name("call_local")[0]
+    rows = db.callee_rows_by_caller_ids([int(local["id"])], limit=10)
+    assert rows[0]["resolution_tier"] == "SAME_CLASS_OR_FILE"
+    assert str(rows[0]["resolved_file_path"]).endswith("pkg/precedence.py")
+
+    loose = db.symbol_index_for_name("loose")[0]
+    rows = db.callee_rows_by_caller_ids([int(loose["id"])], limit=10)
+    assert rows[0]["resolution_tier"] == "NAME_FALLBACK"
+    assert str(rows[0]["resolved_file_path"]).endswith("pkg/orphan.py")
+
+    missing = db.symbol_index_for_name("call_missing")[0]
+    rows = db.callee_rows_by_caller_ids([int(missing["id"])], limit=10)
+    assert len(rows) == 1
+    assert rows[0]["resolution_tier"] == "UNRESOLVED"
+    assert rows[0]["callee_symbol_id"] is None
+
+    ghost = db.symbol_index_for_name("ghost")[0]
+    assert db.caller_rows_by_callee_ids([int(ghost["id"])]) == []
+
+    with db.connect() as conn:
+        unresolved = conn.execute(
+            "SELECT COUNT(*) FROM edges WHERE resolution_tier = 'UNRESOLVED'"
+        ).fetchone()[0]
+    assert unresolved >= 1
+
+
+def test_v1_schema_migrates_and_forces_reindex(tmp_path: Path):
+    path = tmp_path / "v1.db"
+    conn = __import__("sqlite3").connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE files(path TEXT PRIMARY KEY, sha256 TEXT NOT NULL, mtime REAL NOT NULL,
+            size_bytes INTEGER NOT NULL, language TEXT NOT NULL, indexed_at TEXT NOT NULL);
+        CREATE TABLE symbols(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+            qualified_name TEXT NOT NULL, kind TEXT NOT NULL,
+            file_path TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+            start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
+            start_byte INTEGER NOT NULL, end_byte INTEGER NOT NULL,
+            signature TEXT NOT NULL DEFAULT '', docstring TEXT NOT NULL DEFAULT '',
+            search_text TEXT NOT NULL DEFAULT '');
+        CREATE TABLE edges(id INTEGER PRIMARY KEY AUTOINCREMENT,
+            caller_id INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
+            callee_name TEXT NOT NULL, edge_type TEXT NOT NULL DEFAULT 'call',
+            line_number INTEGER NOT NULL DEFAULT 0);
+        CREATE VIRTUAL TABLE symbols_fts USING fts5(
+            name, qualified_name, signature, docstring, search_text,
+            content='symbols', content_rowid='id');
+        CREATE TABLE compressions(id INTEGER PRIMARY KEY AUTOINCREMENT, tool_name TEXT NOT NULL,
+            raw_tokens INTEGER NOT NULL, compressed_tokens INTEGER NOT NULL,
+            saved_tokens INTEGER NOT NULL, timestamp TEXT NOT NULL);
+        INSERT INTO files VALUES('/tmp/a.py', 'abc', 1.0, 10, 'python', 'now');
+        INSERT INTO symbols(name, qualified_name, kind, file_path, start_line, end_line,
+            start_byte, end_byte) VALUES('f', 'f', 'function', '/tmp/a.py', 1, 2, 0, 4);
+        INSERT INTO edges(caller_id, callee_name) VALUES(1, 'g');
+        PRAGMA user_version = 1;
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    db = Database(path)
+    with db.connect() as migrated:
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 2
+        columns = [row[1] for row in migrated.execute("PRAGMA table_info(edges)")]
+        assert "callee_symbol_id" in columns
+        assert "resolution_tier" in columns
+        assert migrated.execute("SELECT COUNT(*) FROM imports").fetchone()[0] == 0
+        assert migrated.execute("SELECT sha256 FROM files").fetchone()[0] == ""
+
+
 def test_empty_search_query_returns_no_rows(indexed, db: Database):
     assert db.search_symbols("") == []
     assert db.search_symbols("   ") == []

@@ -37,6 +37,9 @@ bench = [
   "datasets>=3.0",
   "huggingface_hub>=0.27",
 ]
+hybrid = [
+  "fastembed>=0.9.1,<1",
+]
 dev = [
   "pytest>=8.0",
   "datasets>=3.0",

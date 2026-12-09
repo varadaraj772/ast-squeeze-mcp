@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 import signal
+import threading
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -16,13 +18,15 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .compressor import compress_terminal_output_result
+from .compressor import compress_terminal_output_result, count_tokens
 from .db import Database, db_path_from_env
 from .indexer import Indexer
 from .memory import MemoryGuardError, ResourceLimits, check_available_ram
+from .search import hybrid_search
 
 MAX_COMMAND_BYTES = 4 * 1024 * 1024
 MAX_BODY_LINES = 800
+_SYNC_LOCK = threading.Lock()
 
 
 # --------------------------------------------------------------------------- models
@@ -43,6 +47,8 @@ class IndexRepoResult(BaseModel):
     available_ram_mb: int
     aborted: bool = False
     abort_reason: str | None = None
+    git_head: str | None = None
+    resolution_counts: dict[str, int] = Field(default_factory=dict)
     errors: list[str] = Field(default_factory=list)
 
 
@@ -58,6 +64,8 @@ class SymbolHit(BaseModel):
     docstring: str = ""
     score: float = 0.0
     doc_snippet: str = ""
+    lexical_rank: int | None = None
+    dense_rank: int | None = None
 
 
 class SearchSymbolsResult(BaseModel):
@@ -65,6 +73,11 @@ class SearchSymbolsResult(BaseModel):
     kind: str | None
     count: int
     results: list[SymbolHit]
+    mode: str = "lexical"
+    fallback_reason: str | None = None
+    stale: bool = False
+    auto_synced: bool = False
+    sync_ms: float = 0.0
 
 
 class SymbolBodyResult(BaseModel):
@@ -91,6 +104,8 @@ class CallerHit(BaseModel):
     start_line: int
     line_number: int
     via_name: str | None = None
+    resolution_tier: str = "UNRESOLVED"
+    callee_symbol_id: int | None = None
 
 
 class FindCallersResult(BaseModel):
@@ -99,6 +114,11 @@ class FindCallersResult(BaseModel):
     matched_symbols: list[SymbolHit]
     count: int
     callers: list[CallerHit]
+    verdict: str = "INFO"
+    stale: bool = False
+    tokens_saved: int = 0
+    git_head: str | None = None
+    sync_ms: float = 0.0
 
 
 class CalleeHit(BaseModel):
@@ -108,6 +128,7 @@ class CalleeHit(BaseModel):
     resolved_symbol_id: int | None = None
     resolved_qualified_name: str | None = None
     resolved_file_path: str | None = None
+    resolution_tier: str = "UNRESOLVED"
 
 
 class FindCalleesResult(BaseModel):
@@ -116,6 +137,11 @@ class FindCalleesResult(BaseModel):
     matched_symbols: list[SymbolHit]
     count: int
     callees: list[CalleeHit]
+    verdict: str = "INFO"
+    stale: bool = False
+    tokens_saved: int = 0
+    git_head: str | None = None
+    sync_ms: float = 0.0
 
 
 class BlastRadiusNode(BaseModel):
@@ -125,6 +151,8 @@ class BlastRadiusNode(BaseModel):
     kind: str
     file_path: str
     via_name: str | None = None
+    resolution_tier: str = "UNRESOLVED"
+    callee_symbol_id: int | None = None
 
 
 class BlastRadiusLevel(BaseModel):
@@ -140,6 +168,12 @@ class BlastRadiusResult(BaseModel):
     total_affected: int
     files_affected: int
     levels: list[BlastRadiusLevel]
+    verdict: str = "INFO"
+    stale: bool = False
+    tokens_saved: int = 0
+    git_head: str | None = None
+    auto_synced: bool = False
+    sync_ms: float = 0.0
 
 
 class CompressionStats(BaseModel):
@@ -173,6 +207,98 @@ class TokenSavingsResult(BaseModel):
 
 
 # --------------------------------------------------------------------------- helpers
+@dataclass(slots=True)
+class SyncState:
+    stale: bool = False
+    checked: bool = False
+    changed: int = 0
+    deleted: int = 0
+    scan_ms: float = 0.0
+    reindexed: bool = False
+    reason: str | None = None
+
+
+def _sync_before_query(database: Database, limits: ResourceLimits, auto_sync: bool) -> SyncState:
+    """Fast mtime scan; when dirty, re-index only changed/new/deleted files."""
+    root = database.active_root()
+    if not root:
+        return SyncState()
+    indexer = Indexer(database, limits)
+    with _SYNC_LOCK:
+        try:
+            scan = indexer.fast_changes(root)
+        except OSError as exc:
+            return SyncState(stale=True, checked=True, reason=str(exc))
+        state = SyncState(
+            checked=True,
+            changed=len(scan.changed),
+            deleted=len(scan.deleted),
+            scan_ms=scan.elapsed_ms,
+        )
+        if not scan.is_dirty:
+            return state
+        if not auto_sync:
+            state.stale = True
+            state.reason = "dirty files detected; auto_sync is disabled"
+            return state
+        try:
+            check_available_ram(limits.min_free_ram_mb)
+            result = indexer.index_paths(root, scan.changed, scan.deleted)
+        except (MemoryGuardError, OSError, ValueError) as exc:
+            state.stale = True
+            state.reason = str(exc)
+            return state
+        if result.aborted:
+            state.stale = True
+            state.reason = result.abort_reason or "auto-sync aborted"
+            return state
+        if result.files_failed:
+            state.stale = True
+            state.reason = "; ".join(result.errors[:3]) or "auto-sync had file failures"
+            return state
+        state.stale = False
+        state.reindexed = result.files_indexed > 0 or result.files_deleted > 0
+        state.reason = None
+        return state
+
+
+def blast_verdict(found: bool, total_affected: int, files_affected: int) -> str:
+    if not found:
+        return "NOT_FOUND"
+    if total_affected <= 2:
+        return "SAFE"
+    if total_affected > 10 and files_affected >= 3:
+        return "UNSAFE"
+    return "CAUTION"
+
+
+def _tokens_and_saved(
+    database: Database, paths: set[str], payload: dict[str, Any]
+) -> tuple[int, int]:
+    sizes = database.file_sizes(sorted(paths))
+    raw_tokens = 0
+    budget = 512 * 1024
+    for path, size in sizes.items():
+        if budget <= 0:
+            raw_tokens += max(0, size // 4)
+            continue
+        try:
+            with open(path, "rb") as handle:
+                data = handle.read(min(budget, max(0, size)) + 1)
+        except OSError:
+            raw_tokens += max(0, size // 4)
+            continue
+        raw_tokens += count_tokens(data.decode("utf-8", "replace"))
+        budget -= len(data)
+    compressed = count_tokens(json.dumps(payload, default=str, sort_keys=True))
+    return raw_tokens, max(0, raw_tokens - compressed)
+
+
+def _attach_tokens_saved(database: Database, model: BaseModel, paths: set[str]) -> Any:
+    _raw, saved = _tokens_and_saved(database, paths, model.model_dump())
+    return model.model_copy(update={"tokens_saved": saved})
+
+
 def _symbol_hit(row: dict[str, Any]) -> SymbolHit:
     docstring = str(row.get("docstring") or "")
     if len(docstring) > 500:
@@ -189,6 +315,8 @@ def _symbol_hit(row: dict[str, Any]) -> SymbolHit:
         docstring=docstring,
         score=float(row.get("score") or 0.0),
         doc_snippet=str(row.get("doc_snippet") or ""),
+        lexical_rank=(int(row["lexical_rank"]) if row.get("lexical_rank") is not None else None),
+        dense_rank=int(row["dense_rank"]) if row.get("dense_rank") is not None else None,
     )
 
 
@@ -202,6 +330,10 @@ def _caller_hit(row: dict[str, Any]) -> CallerHit:
         start_line=int(row["start_line"]),
         line_number=int(row["line_number"] or 0),
         via_name=str(row["via_name"]) if row.get("via_name") else None,
+        resolution_tier=str(row.get("resolution_tier") or "UNRESOLVED"),
+        callee_symbol_id=(
+            int(row["callee_symbol_id"]) if row.get("callee_symbol_id") is not None else None
+        ),
     )
 
 
@@ -293,12 +425,36 @@ def create_server(
         query: str,
         kind: str | None = None,
         limit: int = 15,
+        mode: str = "lexical",
+        auto_sync: bool = True,
     ) -> SearchSymbolsResult:
-        """Search indexed symbols through SQLite FTS5 (name, qualified name, signature,
-        docstring). Falls back to LIKE for punctuation-heavy queries."""
-        rows = db.search_symbols(query, kind=kind, limit=limit)
+        """Search symbols through FTS5 BM25 (default) or optional local hybrid RRF.
+        ``auto_sync`` refreshes dirty files before querying."""
+        mode = mode.strip().lower()
+        if mode not in {"lexical", "hybrid"}:
+            raise ToolError("mode must be 'lexical' or 'hybrid'")
+        sync = _sync_before_query(db, resource_limits, auto_sync)
+        fallback_reason: str | None = None
+        used_mode = mode
+        if mode == "hybrid":
+            hybrid = hybrid_search(db, query, kind=kind, limit=limit)
+            rows = hybrid.rows
+            used_mode = hybrid.mode
+            fallback_reason = hybrid.fallback_reason
+        else:
+            rows = db.search_symbols(query, kind=kind, limit=limit)
         hits = [_symbol_hit(row) for row in rows]
-        return SearchSymbolsResult(query=query, kind=kind, count=len(hits), results=hits)
+        return SearchSymbolsResult(
+            query=query,
+            kind=kind,
+            count=len(hits),
+            results=hits,
+            mode=used_mode,
+            fallback_reason=fallback_reason,
+            stale=sync.stale,
+            auto_synced=sync.reindexed,
+            sync_ms=sync.scan_ms,
+        )
 
     @server.tool()
     def get_symbol_body(
@@ -357,80 +513,138 @@ def create_server(
         )
 
     @server.tool()
-    def find_callers(symbol_name: str, limit: int = 25) -> FindCallersResult:
-        """Find direct call sites of a symbol (exact or attribute suffix, e.g. ``self.foo``)."""
-        matched = db.symbol_index_for_name(symbol_name, limit=10)
-        rows = db.caller_rows([symbol_name, symbol_name.rsplit(".", 1)[-1]], limit=limit)
+    def find_callers(
+        symbol_name: str, limit: int = 25, auto_sync: bool = True
+    ) -> FindCallersResult:
+        """Find direct call sites using resolved edge IDs. Exact import targets are never
+        replaced by cross-module name collisions."""
+        sync = _sync_before_query(db, resource_limits, auto_sync)
+        matched = db.symbol_index_for_name(symbol_name, limit=20)
+        if matched:
+            rows = db.caller_rows_by_callee_ids([int(row["id"]) for row in matched], limit=limit)
+        else:
+            rows = db.caller_rows([symbol_name, symbol_name.rsplit(".", 1)[-1]], limit=limit)
         seen: set[tuple[int, int, str]] = set()
         callers: list[CallerHit] = []
         for row in rows:
-            key = (int(row["symbol_id"]), int(row["line_number"] or 0), str(row["via_name"]))
+            key = (
+                int(row["symbol_id"]),
+                int(row["line_number"] or 0),
+                str(row["via_name"]),
+                str(row.get("resolution_tier") or ""),
+            )
             if key in seen:
                 continue
             seen.add(key)
             callers.append(_caller_hit(row))
-        return FindCallersResult(
+        result = FindCallersResult(
             symbol_name=symbol_name,
             found=bool(matched) or bool(callers),
             matched_symbols=[_symbol_hit(row) for row in matched],
             count=len(callers),
             callers=callers,
+            verdict="INFO" if matched or callers else "NOT_FOUND",
+            stale=sync.stale,
+            git_head=db.git_head(db.active_root() or ""),
+            sync_ms=sync.scan_ms,
         )
+        paths = {caller.file_path for caller in callers}
+        paths.update(str(row["file_path"]) for row in matched)
+        return _attach_tokens_saved(db, result, paths)
 
     @server.tool()
-    def find_callees(symbol_name: str, limit: int = 25) -> FindCalleesResult:
-        """Find direct outgoing calls from a symbol and resolve callees to indexed symbols."""
-        matched = db.symbol_index_for_name(symbol_name, limit=10)
-        names = {symbol_name, *[str(row["name"]) for row in matched]}
-        rows = db.callee_edges(sorted(names), limit=limit)
-        leaves = {str(row["callee_name"]).rsplit(".", 1)[-1] for row in rows}
-        resolved = db.resolve_names(sorted(leaves))
+    def find_callees(
+        symbol_name: str, limit: int = 25, auto_sync: bool = True
+    ) -> FindCalleesResult:
+        """Find direct outgoing calls from a symbol and resolve them through the linker."""
+        sync = _sync_before_query(db, resource_limits, auto_sync)
+        matched = db.symbol_index_for_name(symbol_name, limit=20)
         callees: list[CalleeHit] = []
-        for row in rows:
-            leaf = str(row["callee_name"]).rsplit(".", 1)[-1]
-            target = resolved.get(leaf)
-            callees.append(
-                CalleeHit(
-                    callee_name=str(row["callee_name"]),
-                    edge_type=str(row["edge_type"]),
-                    line_number=int(row["line_number"] or 0),
-                    resolved_symbol_id=int(target["id"]) if target else None,
-                    resolved_qualified_name=str(target["qualified_name"]) if target else None,
-                    resolved_file_path=str(target["file_path"]) if target else None,
+        if matched:
+            rows = db.callee_rows_by_caller_ids([int(row["id"]) for row in matched], limit=limit)
+            for row in rows:
+                callees.append(
+                    CalleeHit(
+                        callee_name=str(row["callee_name"]),
+                        edge_type=str(row["edge_type"]),
+                        line_number=int(row["line_number"] or 0),
+                        resolved_symbol_id=(
+                            int(row["callee_symbol_id"])
+                            if row.get("callee_symbol_id") is not None
+                            else None
+                        ),
+                        resolved_qualified_name=(
+                            str(row["resolved_qualified_name"])
+                            if row.get("resolved_qualified_name")
+                            else None
+                        ),
+                        resolved_file_path=(
+                            str(row["resolved_file_path"])
+                            if row.get("resolved_file_path")
+                            else None
+                        ),
+                        resolution_tier=str(row.get("resolution_tier") or "UNRESOLVED"),
+                    )
                 )
-            )
-        return FindCalleesResult(
+        else:
+            names = {symbol_name, *[str(row["name"]) for row in matched]}
+            rows = db.callee_edges(sorted(names), limit=limit)
+            leaves = {str(row["callee_name"]).rsplit(".", 1)[-1] for row in rows}
+            resolved = db.resolve_names(sorted(leaves))
+            for row in rows:
+                leaf = str(row["callee_name"]).rsplit(".", 1)[-1]
+                target = resolved.get(leaf)
+                callees.append(
+                    CalleeHit(
+                        callee_name=str(row["callee_name"]),
+                        edge_type=str(row["edge_type"]),
+                        line_number=int(row["line_number"] or 0),
+                        resolved_symbol_id=int(target["id"]) if target else None,
+                        resolved_qualified_name=(str(target["qualified_name"]) if target else None),
+                        resolved_file_path=str(target["file_path"]) if target else None,
+                        resolution_tier=str(row.get("resolution_tier") or "UNRESOLVED"),
+                    )
+                )
+        result = FindCalleesResult(
             symbol_name=symbol_name,
             found=bool(matched),
             matched_symbols=[_symbol_hit(row) for row in matched],
             count=len(callees),
             callees=callees,
+            verdict="INFO" if matched or callees else "NOT_FOUND",
+            stale=sync.stale,
+            git_head=db.git_head(db.active_root() or ""),
+            sync_ms=sync.scan_ms,
         )
+        paths = {callee.resolved_file_path for callee in callees if callee.resolved_file_path}
+        paths.update(str(row["file_path"]) for row in matched)
+        return _attach_tokens_saved(db, result, paths)
 
     @server.tool()
     def analyze_blast_radius(
         symbol_name: str,
         max_depth: int = 3,
+        auto_sync: bool = True,
     ) -> BlastRadiusResult:
-        """BFS over reverse call edges to estimate change impact up to max_depth (1-5)."""
+        """BFS over resolved reverse edges; returns a SAFE/CAUTION/UNSAFE verdict and
+        excludes unresolved cross-module name collisions."""
+        sync = _sync_before_query(db, resource_limits, auto_sync)
         depth_limit = max(1, min(int(max_depth), 5))
-        matched = db.symbol_index_for_name(symbol_name, limit=10)
+        matched = db.symbol_index_for_name(symbol_name, limit=20)
         levels: list[BlastRadiusLevel] = []
         visited: set[int] = {int(row["id"]) for row in matched}
         files: set[str] = set()
-        frontier: set[str] = {symbol_name, symbol_name.rsplit(".", 1)[-1]}
-        for row in matched:
-            frontier.add(str(row["name"]))
-            frontier.add(str(row["qualified_name"]))
+        frontier_ids: set[int] = set(visited)
 
         for depth in range(1, depth_limit + 1):
-            rows = db.caller_rows(sorted(frontier), limit=200)
+            rows = db.caller_rows_by_callee_ids(sorted(frontier_ids), limit=500)
             new_nodes: list[BlastRadiusNode] = []
-            next_frontier: set[str] = set()
+            level_seen: set[int] = set()
             for row in rows:
                 sid = int(row["symbol_id"])
-                if sid in visited:
+                if sid in visited or sid in level_seen:
                     continue
+                level_seen.add(sid)
                 visited.add(sid)
                 files.add(str(row["file_path"]))
                 new_nodes.append(
@@ -441,24 +655,37 @@ def create_server(
                         kind=str(row["kind"]),
                         file_path=str(row["file_path"]),
                         via_name=str(row["via_name"]) if row.get("via_name") else None,
+                        resolution_tier=str(row.get("resolution_tier") or "UNRESOLVED"),
+                        callee_symbol_id=(
+                            int(row["callee_symbol_id"])
+                            if row.get("callee_symbol_id") is not None
+                            else None
+                        ),
                     )
                 )
-                next_frontier.add(str(row["name"]))
-                next_frontier.add(str(row["qualified_name"]))
             new_nodes.sort(key=lambda node: (node.file_path, node.qualified_name, node.symbol_id))
             levels.append(BlastRadiusLevel(depth=depth, count=len(new_nodes), symbols=new_nodes))
-            if not next_frontier:
+            frontier_ids = level_seen
+            if not frontier_ids:
                 break
-            frontier = next_frontier
 
-        return BlastRadiusResult(
+        total_affected = sum(level.count for level in levels)
+        result = BlastRadiusResult(
             symbol_name=symbol_name,
             found=bool(matched),
             matched_symbols=[_symbol_hit(row) for row in matched],
-            total_affected=sum(level.count for level in levels),
+            total_affected=total_affected,
             files_affected=len(files),
             levels=levels,
+            verdict=blast_verdict(bool(matched), total_affected, len(files)),
+            stale=sync.stale,
+            git_head=db.git_head(db.active_root() or ""),
+            auto_synced=sync.reindexed,
+            sync_ms=sync.scan_ms,
         )
+        paths = set(files)
+        paths.update(str(row["file_path"]) for row in matched)
+        return _attach_tokens_saved(db, result, paths)
 
     @server.tool()
     async def run_compact_cmd(

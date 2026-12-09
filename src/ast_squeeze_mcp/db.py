@@ -24,7 +24,13 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_DB_PATH = Path(".ast-squeeze") / "index.db"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+SAME_CLASS_OR_FILE = "SAME_CLASS_OR_FILE"
+EXACT_IMPORT = "EXACT_IMPORT"
+NAME_FALLBACK = "NAME_FALLBACK"
+UNRESOLVED = "UNRESOLVED"
+RESOLUTION_TIERS = (SAME_CLASS_OR_FILE, EXACT_IMPORT, NAME_FALLBACK, UNRESOLVED)
 
 _SAFE_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
@@ -46,6 +52,7 @@ class SymbolRecord:
     signature: str = ""
     docstring: str = ""
     search_text: str = ""
+    enclosing_class: str = ""
 
 
 @dataclass(slots=True)
@@ -53,6 +60,17 @@ class EdgeRecord:
     caller_temp_id: int
     callee_name: str
     edge_type: str = "call"
+    line_number: int = 0
+    receiver_chain: str = ""
+    enclosing_class: str = ""
+
+
+@dataclass(slots=True)
+class ImportRecord:
+    module: str
+    imported_name: str
+    alias: str
+    import_type: str
     line_number: int = 0
 
 
@@ -67,6 +85,7 @@ class FileIndex:
     language: str
     symbols: list[SymbolRecord] = field(default_factory=list)
     edges: list[EdgeRecord] = field(default_factory=list)
+    imports: list[ImportRecord] = field(default_factory=list)
 
 
 def utc_now() -> str:
@@ -136,7 +155,10 @@ class Database:
         version = int(conn.execute("PRAGMA user_version").fetchone()[0])
         if version == SCHEMA_VERSION:
             return
-        if version not in (0,):
+        if version == 1:
+            self._migrate_v1_to_v2(conn)
+            return
+        if version != 0:
             raise RuntimeError(
                 f"Unsupported database schema version {version} at {self.path}; "
                 f"expected {SCHEMA_VERSION}. Delete the index and re-run `index`."
@@ -166,7 +188,8 @@ class Database:
                     end_byte       INTEGER NOT NULL,
                     signature      TEXT NOT NULL DEFAULT '',
                     docstring      TEXT NOT NULL DEFAULT '',
-                    search_text    TEXT NOT NULL DEFAULT ''
+                    search_text    TEXT NOT NULL DEFAULT '',
+                    enclosing_class TEXT NOT NULL DEFAULT ''
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name);
@@ -175,15 +198,48 @@ class Database:
                 CREATE INDEX IF NOT EXISTS idx_symbols_kind ON symbols(kind);
 
                 CREATE TABLE IF NOT EXISTS edges (
-                    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                    caller_id    INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
-                    callee_name  TEXT NOT NULL,
-                    edge_type    TEXT NOT NULL DEFAULT 'call',
-                    line_number  INTEGER NOT NULL DEFAULT 0
+                    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                    caller_id        INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
+                    callee_name      TEXT NOT NULL,
+                    receiver_chain   TEXT NOT NULL DEFAULT '',
+                    enclosing_class  TEXT NOT NULL DEFAULT '',
+                    edge_type        TEXT NOT NULL DEFAULT 'call',
+                    line_number      INTEGER NOT NULL DEFAULT 0,
+                    callee_symbol_id INTEGER REFERENCES symbols(id) ON DELETE SET NULL,
+                    resolution_tier  TEXT NOT NULL DEFAULT 'UNRESOLVED'
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_edges_callee ON edges(callee_name);
                 CREATE INDEX IF NOT EXISTS idx_edges_caller ON edges(caller_id);
+                CREATE INDEX IF NOT EXISTS idx_edges_callee_id ON edges(callee_symbol_id);
+                CREATE INDEX IF NOT EXISTS idx_edges_tier ON edges(resolution_tier);
+
+                CREATE TABLE IF NOT EXISTS imports (
+                    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                    file_path     TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+                    module        TEXT NOT NULL,
+                    imported_name TEXT NOT NULL DEFAULT '',
+                    alias         TEXT NOT NULL,
+                    import_type   TEXT NOT NULL,
+                    line_number   INTEGER NOT NULL DEFAULT 0,
+                    target_path   TEXT
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_imports_file ON imports(file_path);
+                CREATE INDEX IF NOT EXISTS idx_imports_alias ON imports(alias);
+
+                CREATE TABLE IF NOT EXISTS metadata (
+                    key   TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS symbol_embeddings (
+                    symbol_id INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
+                    model     TEXT NOT NULL,
+                    dim       INTEGER NOT NULL,
+                    vector    BLOB NOT NULL,
+                    PRIMARY KEY (symbol_id, model)
+                );
 
                 CREATE TABLE IF NOT EXISTS compressions (
                     id                INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -242,7 +298,7 @@ class Database:
                     );
                 END;
 
-                PRAGMA user_version = 1;
+                PRAGMA user_version = 2;
                 """
                 )
             except sqlite3.OperationalError as exc:
@@ -252,6 +308,100 @@ class Database:
                         "an FTS5-enabled sqlite3 module."
                     ) from exc
                 raise
+
+    def _migrate_v1_to_v2(self, conn: sqlite3.Connection) -> None:
+        """Add v2 tables/columns and force a re-index so imports/link tiers exist."""
+        with conn:
+            conn.execute("ALTER TABLE symbols ADD COLUMN enclosing_class TEXT NOT NULL DEFAULT ''")
+            conn.execute("ALTER TABLE edges ADD COLUMN receiver_chain TEXT NOT NULL DEFAULT ''")
+            conn.execute("ALTER TABLE edges ADD COLUMN enclosing_class TEXT NOT NULL DEFAULT ''")
+            conn.execute(
+                "ALTER TABLE edges ADD COLUMN callee_symbol_id INTEGER "
+                "REFERENCES symbols(id) ON DELETE SET NULL"
+            )
+            conn.execute(
+                "ALTER TABLE edges ADD COLUMN resolution_tier TEXT NOT NULL DEFAULT 'UNRESOLVED'"
+            )
+            conn.executescript(
+                """
+                CREATE INDEX IF NOT EXISTS idx_edges_callee_id ON edges(callee_symbol_id);
+                CREATE INDEX IF NOT EXISTS idx_edges_tier ON edges(resolution_tier);
+
+                CREATE TABLE IF NOT EXISTS imports (
+                    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                    file_path     TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+                    module        TEXT NOT NULL,
+                    imported_name TEXT NOT NULL DEFAULT '',
+                    alias         TEXT NOT NULL,
+                    import_type   TEXT NOT NULL,
+                    line_number   INTEGER NOT NULL DEFAULT 0,
+                    target_path   TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_imports_file ON imports(file_path);
+                CREATE INDEX IF NOT EXISTS idx_imports_alias ON imports(alias);
+
+                CREATE TABLE IF NOT EXISTS metadata (
+                    key   TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS symbol_embeddings (
+                    symbol_id INTEGER NOT NULL REFERENCES symbols(id) ON DELETE CASCADE,
+                    model     TEXT NOT NULL,
+                    dim       INTEGER NOT NULL,
+                    vector    BLOB NOT NULL,
+                    PRIMARY KEY (symbol_id, model)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name);
+                CREATE INDEX IF NOT EXISTS idx_symbols_qualified ON symbols(qualified_name);
+                CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_path);
+                CREATE INDEX IF NOT EXISTS idx_symbols_kind ON symbols(kind);
+                CREATE INDEX IF NOT EXISTS idx_edges_callee ON edges(callee_name);
+                CREATE INDEX IF NOT EXISTS idx_edges_caller ON edges(caller_id);
+                CREATE INDEX IF NOT EXISTS idx_compressions_ts ON compressions(timestamp);
+
+                CREATE TRIGGER IF NOT EXISTS symbols_ai AFTER INSERT ON symbols BEGIN
+                    INSERT INTO symbols_fts(
+                        rowid, name, qualified_name, signature, docstring, search_text
+                    ) VALUES (
+                        new.id, new.name, new.qualified_name,
+                        new.signature, new.docstring, new.search_text
+                    );
+                END;
+
+                CREATE TRIGGER IF NOT EXISTS symbols_ad AFTER DELETE ON symbols BEGIN
+                    INSERT INTO symbols_fts(
+                        symbols_fts, rowid, name, qualified_name,
+                        signature, docstring, search_text
+                    ) VALUES (
+                        'delete', old.id, old.name, old.qualified_name,
+                        old.signature, old.docstring, old.search_text
+                    );
+                END;
+
+                CREATE TRIGGER IF NOT EXISTS symbols_au AFTER UPDATE ON symbols BEGIN
+                    INSERT INTO symbols_fts(
+                        symbols_fts, rowid, name, qualified_name,
+                        signature, docstring, search_text
+                    ) VALUES (
+                        'delete', old.id, old.name, old.qualified_name,
+                        old.signature, old.docstring, old.search_text
+                    );
+                    INSERT INTO symbols_fts(
+                        rowid, name, qualified_name, signature, docstring, search_text
+                    ) VALUES (
+                        new.id, new.name, new.qualified_name,
+                        new.signature, new.docstring, new.search_text
+                    );
+                END;
+
+                PRAGMA user_version = 2;
+                """
+            )
+            # Old rows have no import table or link tiers; make the next index
+            # pass reparse every file instead of skipping it as unchanged.
+            conn.execute("UPDATE files SET sha256 = ''")
 
     # ------------------------------------------------------------- indexing
     def apply_batch(
@@ -291,8 +441,8 @@ class Database:
                     cur = conn.execute(
                         "INSERT INTO symbols("
                         "name, qualified_name, kind, file_path, start_line, end_line, "
-                        "start_byte, end_byte, signature, docstring, search_text"
-                        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "start_byte, end_byte, signature, docstring, search_text, enclosing_class"
+                        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             sym.name,
                             sym.qualified_name,
@@ -305,6 +455,7 @@ class Database:
                             sym.signature,
                             sym.docstring,
                             sym.search_text,
+                            sym.enclosing_class,
                         ),
                     )
                     id_map[sym.temp_id] = int(cur.lastrowid)
@@ -315,6 +466,8 @@ class Database:
                         (
                             id_map[edge.caller_temp_id],
                             edge.callee_name,
+                            edge.receiver_chain or edge.callee_name,
+                            edge.enclosing_class,
                             edge.edge_type,
                             edge.line_number,
                         )
@@ -322,11 +475,31 @@ class Database:
                         if edge.caller_temp_id in id_map
                     ]
                     conn.executemany(
-                        "INSERT INTO edges(caller_id, callee_name, edge_type, line_number) "
-                        "VALUES (?, ?, ?, ?)",
+                        "INSERT INTO edges("
+                        "caller_id, callee_name, receiver_chain, enclosing_class, "
+                        "edge_type, line_number, resolution_tier"
+                        ") VALUES (?, ?, ?, ?, ?, ?, 'UNRESOLVED')",
                         rows,
                     )
                     edges_written += len(rows)
+
+                if item.imports:
+                    conn.executemany(
+                        "INSERT INTO imports("
+                        "file_path, module, imported_name, alias, import_type, line_number"
+                        ") VALUES (?, ?, ?, ?, ?, ?)",
+                        [
+                            (
+                                item.path,
+                                imp.module,
+                                imp.imported_name,
+                                imp.alias,
+                                imp.import_type,
+                                imp.line_number,
+                            )
+                            for imp in item.imports
+                        ],
+                    )
 
         return len(files), symbols_written, edges_written
 
@@ -375,6 +548,14 @@ class Database:
         with conn:
             conn.execute("DELETE FROM files WHERE path = ?", (path,))
 
+    def delete_files(self, conn: sqlite3.Connection, paths: Sequence[str]) -> int:
+        deleted = 0
+        with conn:
+            for path in dict.fromkeys(paths):
+                cursor = conn.execute("DELETE FROM files WHERE path = ?", (path,))
+                deleted += max(0, cursor.rowcount)
+        return deleted
+
     def file_meta(self, conn: sqlite3.Connection, path: str) -> tuple[str, float, int] | None:
         row = conn.execute(
             "SELECT sha256, mtime, size_bytes FROM files WHERE path = ?", (path,)
@@ -387,6 +568,157 @@ class Database:
         with conn:
             conn.execute("UPDATE files SET mtime = ? WHERE path = ?", (mtime, path))
 
+    # -------------------------------------------------------------- metadata
+    def set_metadata(self, key: str, value: str) -> None:
+        with self.connect(write=True) as conn, conn:
+            conn.execute(
+                "INSERT INTO metadata(key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+
+    def set_metadata_many(self, values: dict[str, str]) -> None:
+        if not values:
+            return
+        with self.connect(write=True) as conn, conn:
+            conn.executemany(
+                "INSERT INTO metadata(key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                list(values.items()),
+            )
+
+    def get_metadata(self, key: str, default: str | None = None) -> str | None:
+        with self.connect() as conn:
+            row = conn.execute("SELECT value FROM metadata WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row is not None else default
+
+    def register_root(self, root: str, *, git_head: str | None, indexed_at: str) -> None:
+        roots = self.get_metadata("roots")
+        try:
+            root_list = json.loads(roots) if roots else []
+        except json.JSONDecodeError:
+            root_list = []
+        if root not in root_list:
+            root_list.append(root)
+        self.set_metadata_many(
+            {
+                "active_root": root,
+                "roots": json.dumps(root_list, separators=(",", ":")),
+                "git_head": git_head or "",
+                f"git_head:{root}": git_head or "",
+                "indexed_at": indexed_at,
+                f"indexed_at:{root}": indexed_at,
+            }
+        )
+
+    def git_head(self, root: str) -> str | None:
+        value = self.get_metadata(f"git_head:{root}", "")
+        return value or None
+
+    def active_root(self) -> str | None:
+        return self.get_metadata("active_root")
+
+    # ------------------------------------------------------------- manifests
+    def file_manifest(self, root: str) -> dict[str, tuple[float, int]]:
+        resolved = str(Path(root).resolve())
+        prefix = _escape_like(resolved) + os.sep
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT path, mtime, size_bytes FROM files "
+                "WHERE path = ? OR path LIKE ? ESCAPE '\\'",
+                (resolved, prefix + "%"),
+            ).fetchall()
+        return {str(r["path"]): (float(r["mtime"]), int(r["size_bytes"])) for r in rows}
+
+    def file_sizes(self, paths: Sequence[str]) -> dict[str, int]:
+        cleaned = sorted(set(paths))
+        if not cleaned:
+            return {}
+        placeholders = ",".join("?" for _ in cleaned)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"SELECT path, size_bytes FROM files WHERE path IN ({placeholders})",
+                cleaned,
+            ).fetchall()
+        return {str(r["path"]): int(r["size_bytes"]) for r in rows}
+
+    # --------------------------------------------------------------- linker
+    def files_for_root(self, root: str) -> list[dict[str, Any]]:
+        resolved = str(Path(root).resolve())
+        prefix = _escape_like(resolved) + os.sep
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT path, language FROM files "
+                "WHERE path = ? OR path LIKE ? ESCAPE '\\' ORDER BY path",
+                (resolved, prefix + "%"),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def symbols_for_root(self, root: str) -> list[dict[str, Any]]:
+        resolved = str(Path(root).resolve())
+        prefix = _escape_like(resolved) + os.sep
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, name, qualified_name, kind, file_path, enclosing_class "
+                "FROM symbols WHERE file_path = ? OR file_path LIKE ? ESCAPE '\\' "
+                "ORDER BY file_path, start_byte, id",
+                (resolved, prefix + "%"),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def imports_for_root(self, root: str) -> list[dict[str, Any]]:
+        resolved = str(Path(root).resolve())
+        prefix = _escape_like(resolved) + os.sep
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, file_path, module, imported_name, alias, import_type, line_number "
+                "FROM imports WHERE file_path = ? OR file_path LIKE ? ESCAPE '\\' "
+                "ORDER BY file_path, line_number, id",
+                (resolved, prefix + "%"),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def edges_for_file(self, file_path: str) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT e.id, e.caller_id, e.callee_name, e.receiver_chain, e.edge_type, "
+                "e.line_number FROM edges e JOIN symbols s ON s.id = e.caller_id "
+                "WHERE s.file_path = ? ORDER BY e.id",
+                (file_path,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def update_link_results(self, rows: Sequence[tuple[int, int | None, str]]) -> None:
+        if not rows:
+            return
+        with self.connect(write=True) as conn, conn:
+            conn.executemany(
+                "UPDATE edges SET callee_symbol_id = ?, resolution_tier = ? WHERE id = ?",
+                [(callee_id, tier, edge_id) for edge_id, callee_id, tier in rows],
+            )
+
+    def update_import_targets(self, rows: Sequence[tuple[str | None, int]]) -> None:
+        if not rows:
+            return
+        with self.connect(write=True) as conn, conn:
+            conn.executemany(
+                "UPDATE imports SET target_path = ? WHERE id = ?",
+                [(target, import_id) for target, import_id in rows],
+            )
+
+    def resolution_counts(self, root: str) -> dict[str, int]:
+        resolved = str(Path(root).resolve())
+        prefix = _escape_like(resolved) + os.sep
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT e.resolution_tier AS tier, COUNT(*) AS count "
+                "FROM edges e JOIN symbols s ON s.id = e.caller_id "
+                "WHERE s.file_path = ? OR s.file_path LIKE ? ESCAPE '\\' "
+                "GROUP BY e.resolution_tier ORDER BY e.resolution_tier",
+                (resolved, prefix + "%"),
+            ).fetchall()
+        return {str(r["tier"]): int(r["count"]) for r in rows}
+
     # --------------------------------------------------------------- lookup
     def search_symbols(
         self,
@@ -394,7 +726,7 @@ class Database:
         kind: str | None = None,
         limit: int = 15,
     ) -> list[dict[str, Any]]:
-        limit = max(1, min(int(limit), 200))
+        limit = max(1, min(int(limit), 1_000))
         query = (query or "").strip()
         if not query:
             return []
@@ -493,7 +825,8 @@ class Database:
         params.append(max(1, min(int(limit), 1_000)))
         sql = (
             "SELECT s.id AS symbol_id, s.name, s.qualified_name, s.kind, s.file_path, "
-            "s.start_line, s.end_line, e.callee_name AS via_name, e.line_number "
+            "s.start_line, s.end_line, e.callee_name AS via_name, e.line_number, "
+            "e.resolution_tier, e.callee_symbol_id, e.receiver_chain "
             "FROM edges e JOIN symbols s ON s.id = e.caller_id "
             f"WHERE {' OR '.join(clauses)} "
             "ORDER BY e.line_number, s.qualified_name, s.id LIMIT ?"
@@ -510,11 +843,54 @@ class Database:
         params: list[Any] = [*cleaned, *cleaned, max(1, min(int(limit), 1_000))]
         sql = (
             "SELECT e.id AS edge_id, e.callee_name, e.edge_type, e.line_number, "
+            "e.resolution_tier, e.callee_symbol_id, "
             "caller.id AS caller_id, caller.name AS caller_name, "
             "caller.qualified_name AS caller_qualified_name "
             "FROM edges e JOIN symbols caller ON caller.id = e.caller_id "
             f"WHERE caller.name IN ({placeholders}) "
             f"OR caller.qualified_name IN ({placeholders}) "
+            "ORDER BY caller.qualified_name, e.line_number, e.id LIMIT ?"
+        )
+        with self.connect() as conn:
+            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    def caller_rows_by_callee_ids(
+        self, callee_ids: Sequence[int], limit: int = 500
+    ) -> list[dict[str, Any]]:
+        cleaned = sorted({int(cid) for cid in callee_ids})[:1_000]
+        if not cleaned:
+            return []
+        placeholders = ",".join("?" for _ in cleaned)
+        params: list[Any] = [*cleaned, max(1, min(int(limit), 2_000))]
+        sql = (
+            "SELECT s.id AS symbol_id, s.name, s.qualified_name, s.kind, s.file_path, "
+            "s.start_line, s.end_line, e.callee_name AS via_name, e.line_number, "
+            "e.resolution_tier, e.callee_symbol_id, e.receiver_chain "
+            "FROM edges e JOIN symbols s ON s.id = e.caller_id "
+            f"WHERE e.callee_symbol_id IN ({placeholders}) "
+            "ORDER BY e.line_number, s.qualified_name, s.id LIMIT ?"
+        )
+        with self.connect() as conn:
+            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    def callee_rows_by_caller_ids(
+        self, caller_ids: Sequence[int], limit: int = 500
+    ) -> list[dict[str, Any]]:
+        cleaned = sorted({int(cid) for cid in caller_ids})[:1_000]
+        if not cleaned:
+            return []
+        placeholders = ",".join("?" for _ in cleaned)
+        params: list[Any] = [*cleaned, max(1, min(int(limit), 2_000))]
+        sql = (
+            "SELECT e.id AS edge_id, e.callee_name, e.receiver_chain, e.edge_type, "
+            "e.line_number, e.resolution_tier, e.callee_symbol_id, "
+            "target.qualified_name AS resolved_qualified_name, "
+            "target.file_path AS resolved_file_path, "
+            "caller.id AS caller_id, caller.name AS caller_name, "
+            "caller.qualified_name AS caller_qualified_name "
+            "FROM edges e JOIN symbols caller ON caller.id = e.caller_id "
+            "LEFT JOIN symbols target ON target.id = e.callee_symbol_id "
+            f"WHERE e.caller_id IN ({placeholders}) "
             "ORDER BY caller.qualified_name, e.line_number, e.id LIMIT ?"
         )
         with self.connect() as conn:
@@ -549,6 +925,69 @@ class Database:
         for row in rows:
             resolved.setdefault(str(row["name"]), dict(row))
         return resolved
+
+    def symbols_by_ids(self, symbol_ids: Sequence[int]) -> list[dict[str, Any]]:
+        cleaned = [int(sid) for sid in dict.fromkeys(symbol_ids)][:2_000]
+        if not cleaned:
+            return []
+        placeholders = ",".join("?" for _ in cleaned)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM symbols WHERE id IN ({placeholders})",
+                cleaned,
+            ).fetchall()
+        by_id = {int(row["id"]): dict(row) for row in rows}
+        return [by_id[sid] for sid in cleaned if sid in by_id]
+
+    # ------------------------------------------------------------ embeddings
+    def embedding_documents(
+        self, kind: str | None = None, limit: int = 20_000
+    ) -> list[dict[str, Any]]:
+        sql = (
+            "SELECT id, name, qualified_name, kind, file_path, start_line, end_line, "
+            "signature, docstring FROM symbols"
+        )
+        params: list[Any] = []
+        if kind:
+            sql += " WHERE kind = ?"
+            params.append(kind)
+        sql += " ORDER BY id LIMIT ?"
+        params.append(max(1, min(int(limit), 50_000)))
+        with self.connect() as conn:
+            return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+    def stored_embeddings(
+        self, model: str, symbol_ids: Sequence[int] | None = None
+    ) -> dict[int, tuple[int, bytes]]:
+        with self.connect() as conn:
+            if symbol_ids is None:
+                rows = conn.execute(
+                    "SELECT symbol_id, dim, vector FROM symbol_embeddings WHERE model = ?",
+                    (model,),
+                ).fetchall()
+            else:
+                cleaned = [int(sid) for sid in dict.fromkeys(symbol_ids)][:50_000]
+                if not cleaned:
+                    return {}
+                placeholders = ",".join("?" for _ in cleaned)
+                rows = conn.execute(
+                    "SELECT symbol_id, dim, vector FROM symbol_embeddings "
+                    f"WHERE model = ? AND symbol_id IN ({placeholders})",
+                    [model, *cleaned],
+                ).fetchall()
+        return {int(r["symbol_id"]): (int(r["dim"]), bytes(r["vector"])) for r in rows}
+
+    def store_embeddings(self, model: str, rows: Sequence[tuple[int, int, bytes]]) -> None:
+        if not rows:
+            return
+        with self.connect(write=True) as conn, conn:
+            conn.executemany(
+                "INSERT INTO symbol_embeddings(symbol_id, model, dim, vector) "
+                "VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(symbol_id, model) DO UPDATE SET "
+                "dim = excluded.dim, vector = excluded.vector",
+                [(sid, model, dim, blob) for sid, dim, blob in rows],
+            )
 
     # ---------------------------------------------------------- compression
     def record_compression(
@@ -628,6 +1067,14 @@ class Database:
                 ).fetchall()
             ]
             fts_rows = int(conn.execute("SELECT COUNT(*) FROM symbols_fts").fetchone()[0])
+            import_rows = int(conn.execute("SELECT COUNT(*) FROM imports").fetchone()[0])
+            tiers = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT resolution_tier, COUNT(*) AS count FROM edges "
+                    "GROUP BY resolution_tier ORDER BY count DESC, resolution_tier"
+                ).fetchall()
+            ]
         size = self.path.stat().st_size if self.path.exists() else 0
         wal = self.path.with_name(self.path.name + "-wal")
         if wal.exists():
@@ -639,6 +1086,8 @@ class Database:
             "symbols": symbols,
             "edges": edges,
             "fts_rows": fts_rows,
+            "imports": import_rows,
+            "resolution_tiers": tiers,
             "symbols_by_kind": by_kind,
             "languages": by_lang,
             "compression": self.compression_summary(),

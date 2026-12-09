@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="390" viewBox="0 0 980 390" role="img" aria-labelledby="title desc">
+  <title id="title">Raw pytest context compared with squeezed symbol context</title>
+  <desc id="desc">A raw pytest and grep transcript consumes many tokens. ast-squeeze returns a short blast radius verdict, graph edges, and one symbol body.</desc>
+  <defs>
+    <style>
+      .panel { fill: #fafaf8; stroke: #1a1a1a; stroke-width: 1.25; }
+      .panel-accent { fill: #eef4f0; stroke: #1a1a1a; stroke-width: 1.25; }
+      .title { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 15px; font-weight: 600; fill: #111111; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; fill: #222222; }
+      .mono-muted { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; fill: #666666; }
+      .metric { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 12px; fill: #111111; }
+      .tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #0b5d3b; }
+      .rule { stroke: #cccccc; stroke-width: 1; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="980" height="390" fill="#ffffff"/>
+  <text class="title" x="28" y="34">Trace context: raw versus squeezed</text>
+  <text class="mono-muted" x="28" y="54">same bug, different amount of evidence in the context window</text>
+
+  <rect class="panel" x="28" y="76" width="430" height="276" rx="4"/>
+  <text class="metric" x="46" y="102">Raw pytest + grep</text>
+  <text class="tag" x="330" y="102">2,140 tokens</text>
+  <line class="rule" x1="46" y1="114" x2="440" y2="114"/>
+
+  <text class="mono" x="46" y="140">$ pytest -q tests/test_billing.py</text>
+  <text class="mono" x="46" y="158">FAILED tests/test_billing.py::test_retry</text>
+  <text class="mono" x="46" y="176">tests/test_billing.py ............ [ 42%]</text>
+  <text class="mono" x="46" y="194">E   AssertionError: total == 0</text>
+  <text class="mono-muted" x="46" y="212">... 480 lines of fixture output ...</text>
+  <text class="mono-muted" x="46" y="230">... 36 repeated retry frames ...</text>
+  <text class="mono" x="46" y="248">$ grep -R "validate" .</text>
+  <text class="mono" x="46" y="266">pkg/auth.py:14: def validate(value):</text>
+  <text class="mono" x="46" y="284">pkg/billing.py:9: def validate(value):</text>
+  <text class="mono" x="46" y="302">web/legacy.ts:31: validate(input)</text>
+  <text class="mono-muted" x="46" y="320">4 full files opened, 1 wrong module followed</text>
+  <text class="mono-muted" x="46" y="338">3 colliding symbols, no resolved call edge</text>
+
+  <rect class="panel-accent" x="522" y="76" width="430" height="276" rx="4"/>
+  <text class="metric" x="540" y="102">ast-squeeze-mcp</text>
+  <text class="tag" x="812" y="102">410 tokens</text>
+  <line class="rule" x1="540" y1="114" x2="934" y2="114"/>
+
+  <text class="mono" x="540" y="140">search_symbols("invoice total retry")</text>
+  <text class="mono" x="540" y="158">  -> InvoiceService.recompute_total</text>
+  <text class="mono" x="540" y="180">analyze_blast_radius("recompute_total")</text>
+  <text class="mono" x="540" y="198">  verdict: CAUTION</text>
+  <text class="mono" x="540" y="216">  callers: 4 in 3 files</text>
+  <text class="mono" x="540" y="234">  tier: EXACT_IMPORT</text>
+  <text class="mono" x="540" y="256">get_symbol_body("InvoiceService.recompute_total")</text>
+  <text class="mono" x="540" y="274">  -> 12 lines, one function</text>
+  <text class="mono" x="540" y="296">run_compact_cmd("pytest -q ...")</text>
+  <text class="mono" x="540" y="314">  -> error tail preserved, 86% saved</text>
+  <text class="mono-muted" x="540" y="338">no cross-module validate collision</text>
+</svg>

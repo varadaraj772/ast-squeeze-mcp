@@ -71,6 +71,12 @@ def _cmd_stats(args: argparse.Namespace) -> int:
     print(f"Files:    {stats['files']}")
     print(f"Symbols:  {stats['symbols']} (FTS rows: {stats['fts_rows']})")
     print(f"Edges:    {stats['edges']}")
+    print(f"Imports:  {stats['imports']}")
+    if stats["resolution_tiers"]:
+        tiers = ", ".join(
+            f"{row['resolution_tier']}={row['count']}" for row in stats["resolution_tiers"]
+        )
+        print(f"Tiers:    {tiers}")
     if stats["symbols_by_kind"]:
         kinds = ", ".join(f"{row['kind']}={row['count']}" for row in stats["symbols_by_kind"])
         print(f"Kinds:    {kinds}")
@@ -86,10 +92,11 @@ def _cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
-def _bench_script() -> Path | None:
+def _bench_script(multihop: bool = False) -> Path | None:
+    filename = "run_multihop_bench.py" if multihop else "run_bench.py"
     candidates = [
-        Path(__file__).resolve().parents[2] / "benchmarks" / "run_bench.py",
-        Path.cwd() / "benchmarks" / "run_bench.py",
+        Path(__file__).resolve().parents[2] / "benchmarks" / filename,
+        Path.cwd() / "benchmarks" / filename,
     ]
     for candidate in candidates:
         if candidate.is_file():
@@ -98,21 +105,28 @@ def _bench_script() -> Path | None:
 
 
 def _cmd_bench(args: argparse.Namespace) -> int:
-    script = _bench_script()
+    script = _bench_script(args.multihop)
     if script is None:
         print(
-            "benchmarks/run_bench.py not found. Run from a source checkout.",
+            "benchmark script not found. Run from a source checkout.",
             file=sys.stderr,
         )
         return 1
-    cmd = [sys.executable, str(script), "--items", str(args.items)]
-    if args.output:
-        cmd.extend(["--output", args.output])
-    if args.offline:
-        cmd.append("--offline")
-    if args.keep_temp:
-        cmd.append("--keep-temp")
-    if args.db:
+    cmd = [sys.executable, str(script)]
+    if args.multihop:
+        if args.output:
+            cmd.extend(["--output", args.output])
+        if args.keep_temp:
+            cmd.append("--keep-temp")
+    else:
+        cmd.extend(["--items", str(args.items)])
+        if args.output:
+            cmd.extend(["--output", args.output])
+        if args.offline:
+            cmd.append("--offline")
+        if args.keep_temp:
+            cmd.append("--keep-temp")
+    if args.db and not args.multihop:
         cmd.extend(["--db", str(_resolve_db(args.db))])
     cmd.extend(["--min-free-ram-mb", str(args.min_free_ram_mb)])
     cmd.extend(["--max-file-mb", str(args.max_file_mb)])
@@ -156,6 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--items", type=int, default=500)
     bench.add_argument("--output", default=None, help="Results JSON path")
     bench.add_argument("--offline", action="store_true", help="Use the synthetic fallback")
+    bench.add_argument("--multihop", action="store_true", help="Run the multi-hop trace benchmark")
     bench.add_argument("--keep-temp", action="store_true")
     bench.add_argument("--min-free-ram-mb", type=int, default=512)
     bench.add_argument("--max-file-mb", type=float, default=2.0)

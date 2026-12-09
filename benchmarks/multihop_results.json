@@ -1,0 +1,215 @@
+{
+  "ast_squeeze_mcp": {
+    "files_read_total": 30,
+    "precision": 1.0,
+    "recall": 1.0,
+    "tokens_avg": 2565.67,
+    "tokens_total": 15394,
+    "tool_round_trips_avg": 7.0,
+    "tool_round_trips_total": 42
+  },
+  "benchmark": "multi-hop-cross-file-traces",
+  "corpus": {
+    "depths": [
+      3,
+      3,
+      4,
+      4,
+      5,
+      5
+    ],
+    "edges": 42,
+    "files": 48,
+    "imports": 36,
+    "index_seconds": 0.075,
+    "symbols": 444,
+    "traces": 6
+  },
+  "elapsed_sec": 0.24,
+  "environment": {
+    "ast_squeeze_version": "0.1.0",
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "python": "3.12.13"
+  },
+  "generated_at": "2026-12-09T13:24:48+00:00",
+  "index_result": {
+    "abort_reason": null,
+    "aborted": false,
+    "available_ram_mb": 8481,
+    "batches_committed": 1,
+    "edges_indexed": 42,
+    "elapsed_sec": 0.075,
+    "errors": [],
+    "files_deleted": 0,
+    "files_failed": 0,
+    "files_indexed": 48,
+    "files_scanned": 48,
+    "files_skipped_binary": 0,
+    "files_skipped_empty": 0,
+    "files_skipped_large": 0,
+    "files_unchanged": 0,
+    "git_head": null,
+    "repo_root": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-multihop-eia5ou4l/repo",
+    "resolution_counts": {
+      "EXACT_IMPORT": 42,
+      "NAME_FALLBACK": 0,
+      "SAME_CLASS_OR_FILE": 0,
+      "UNRESOLVED": 0
+    },
+    "symbols_indexed": 444
+  },
+  "memory": {
+    "available_ram_mb_after": 8481,
+    "available_ram_mb_before": 8481,
+    "rss_mb_end": 112.69,
+    "rss_mb_start": 69.64
+  },
+  "naive_grep_full_file": {
+    "files_read_total": 150,
+    "precision": 0.2,
+    "recall": 1.0,
+    "tokens_avg": 6616.0,
+    "tokens_total": 39696,
+    "tool_round_trips_avg": 30.0,
+    "tool_round_trips_total": 180
+  },
+  "per_trace": [
+    {
+      "ast_squeeze": {
+        "expected": 4,
+        "files_read": 4,
+        "returned": 4,
+        "tokens": 2298,
+        "tool_calls": 6,
+        "true_positives": 4,
+        "verdict": "CAUTION"
+      },
+      "depth": 3,
+      "naive": {
+        "expected": 4,
+        "files_read": 25,
+        "returned": 25,
+        "tokens": 6347,
+        "tool_calls": 29,
+        "true_positives": 4
+      },
+      "sink": "target_1",
+      "trace_id": 1
+    },
+    {
+      "ast_squeeze": {
+        "expected": 4,
+        "files_read": 4,
+        "returned": 4,
+        "tokens": 2298,
+        "tool_calls": 6,
+        "true_positives": 4,
+        "verdict": "CAUTION"
+      },
+      "depth": 3,
+      "naive": {
+        "expected": 4,
+        "files_read": 25,
+        "returned": 25,
+        "tokens": 6347,
+        "tool_calls": 29,
+        "true_positives": 4
+      },
+      "sink": "target_2",
+      "trace_id": 2
+    },
+    {
+      "ast_squeeze": {
+        "expected": 5,
+        "files_read": 5,
+        "returned": 5,
+        "tokens": 2571,
+        "tool_calls": 7,
+        "true_positives": 5,
+        "verdict": "CAUTION"
+      },
+      "depth": 4,
+      "naive": {
+        "expected": 5,
+        "files_read": 25,
+        "returned": 25,
+        "tokens": 6616,
+        "tool_calls": 30,
+        "true_positives": 5
+      },
+      "sink": "target_3",
+      "trace_id": 3
+    },
+    {
+      "ast_squeeze": {
+        "expected": 5,
+        "files_read": 5,
+        "returned": 5,
+        "tokens": 2571,
+        "tool_calls": 7,
+        "true_positives": 5,
+        "verdict": "CAUTION"
+      },
+      "depth": 4,
+      "naive": {
+        "expected": 5,
+        "files_read": 25,
+        "returned": 25,
+        "tokens": 6616,
+        "tool_calls": 30,
+        "true_positives": 5
+      },
+      "sink": "target_4",
+      "trace_id": 4
+    },
+    {
+      "ast_squeeze": {
+        "expected": 6,
+        "files_read": 6,
+        "returned": 6,
+        "tokens": 2828,
+        "tool_calls": 8,
+        "true_positives": 6,
+        "verdict": "CAUTION"
+      },
+      "depth": 5,
+      "naive": {
+        "expected": 6,
+        "files_read": 25,
+        "returned": 25,
+        "tokens": 6885,
+        "tool_calls": 31,
+        "true_positives": 6
+      },
+      "sink": "target_5",
+      "trace_id": 5
+    },
+    {
+      "ast_squeeze": {
+        "expected": 6,
+        "files_read": 6,
+        "returned": 6,
+        "tokens": 2828,
+        "tool_calls": 8,
+        "true_positives": 6,
+        "verdict": "CAUTION"
+      },
+      "depth": 5,
+      "naive": {
+        "expected": 6,
+        "files_read": 25,
+        "returned": 25,
+        "tokens": 6885,
+        "tool_calls": 31,
+        "true_positives": 6
+      },
+      "sink": "target_6",
+      "trace_id": 6
+    }
+  ],
+  "round_trip_reduction_pct": 76.67,
+  "token_reduction_pct": 61.22,
+  "verdicts": [
+    "CAUTION"
+  ]
+}

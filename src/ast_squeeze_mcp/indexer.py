@@ -18,9 +18,11 @@ import gc
 import hashlib
 import os
 import re
+import subprocess
 import textwrap
 import time
-from collections.abc import Iterator
+from collections import defaultdict
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -31,7 +33,19 @@ import tree_sitter_python
 import tree_sitter_typescript
 from tree_sitter import Language, Parser, Query, QueryCursor
 
-from .db import Database, EdgeRecord, FileIndex, SymbolRecord, build_search_text
+from .db import (
+    EXACT_IMPORT,
+    NAME_FALLBACK,
+    SAME_CLASS_OR_FILE,
+    UNRESOLVED,
+    Database,
+    EdgeRecord,
+    FileIndex,
+    ImportRecord,
+    SymbolRecord,
+    build_search_text,
+    utc_now,
+)
 from .memory import (
     MemoryGuardError,
     ResourceLimits,
@@ -111,6 +125,15 @@ JAVASCRIPT_QUERY = """
 (new_expression constructor: (member_expression property: (property_identifier) @call.prop)) @call
 """
 
+PYTHON_IMPORT_QUERY = """
+(import_statement) @import.py
+(import_from_statement) @import.py_from
+"""
+
+SCRIPT_IMPORT_QUERY = """
+(import_statement) @import.script
+"""
+
 _DEF_CAPTURES: dict[str, str] = {
     "def.func": "function",
     "def.class": "class",
@@ -159,6 +182,12 @@ def _query(language: str) -> Query:
 @lru_cache(maxsize=8)
 def _parser(language: str) -> Parser:
     return Parser(_language(language))
+
+
+@lru_cache(maxsize=8)
+def _import_query(language: str) -> Query:
+    source = PYTHON_IMPORT_QUERY if language == "python" else SCRIPT_IMPORT_QUERY
+    return Query(_language(language), source)
 
 
 def _text(source: bytes, node: Any) -> str:
@@ -251,10 +280,144 @@ def _script_signature(node: Any, source: bytes, name: str) -> str:
     return _normalize(_text(source, node), _MAX_SIGNATURE_CHARS)
 
 
+def _parse_python_imports(node: Any, source: bytes) -> list[ImportRecord]:
+    line_number = node.start_point[0] + 1
+    records: list[ImportRecord] = []
+    if node.type == "import_statement":
+        for child in node.named_children:
+            if child.type == "dotted_name":
+                module = _text(source, child)
+                if module:
+                    records.append(
+                        ImportRecord(
+                            module=module,
+                            imported_name="",
+                            alias=module.split(".", 1)[0],
+                            import_type="python_import",
+                            line_number=line_number,
+                        )
+                    )
+            elif child.type == "aliased_import":
+                module_node = child.child_by_field_name("name")
+                alias_node = child.child_by_field_name("alias")
+                if module_node is None or alias_node is None:
+                    continue
+                records.append(
+                    ImportRecord(
+                        module=_text(source, module_node),
+                        imported_name="",
+                        alias=_text(source, alias_node),
+                        import_type="python_import",
+                        line_number=line_number,
+                    )
+                )
+        return records
+
+    module_node = node.child_by_field_name("module_name")
+    module = _text(source, module_node) if module_node is not None else ""
+    for child in node.named_children:
+        if module_node is not None and child.start_byte == module_node.start_byte:
+            continue
+        if child.type == "dotted_name":
+            imported = _text(source, child)
+            if imported:
+                records.append(
+                    ImportRecord(
+                        module=module,
+                        imported_name=imported,
+                        alias=imported.rsplit(".", 1)[-1],
+                        import_type="python_from",
+                        line_number=line_number,
+                    )
+                )
+        elif child.type == "aliased_import":
+            imported_node = child.child_by_field_name("name")
+            alias_node = child.child_by_field_name("alias")
+            if imported_node is None or alias_node is None:
+                continue
+            records.append(
+                ImportRecord(
+                    module=module,
+                    imported_name=_text(source, imported_node),
+                    alias=_text(source, alias_node),
+                    import_type="python_from",
+                    line_number=line_number,
+                )
+            )
+        elif child.type == "wildcard_import":
+            records.append(
+                ImportRecord(
+                    module=module,
+                    imported_name="*",
+                    alias="*",
+                    import_type="python_from",
+                    line_number=line_number,
+                )
+            )
+    return records
+
+
+def _parse_script_imports(node: Any, source: bytes) -> list[ImportRecord]:
+    source_node = node.child_by_field_name("source")
+    if source_node is None:
+        return []
+    module = _text(source, source_node).strip().strip("'\"")
+    if not module:
+        return []
+    line_number = node.start_point[0] + 1
+    clause = next((c for c in node.named_children if c.type == "import_clause"), None)
+    if clause is None:
+        return []
+    records: list[ImportRecord] = []
+    for child in clause.named_children:
+        if child.type == "identifier":
+            records.append(
+                ImportRecord(
+                    module=module,
+                    imported_name="default",
+                    alias=_text(source, child),
+                    import_type="ts_default",
+                    line_number=line_number,
+                )
+            )
+        elif child.type == "namespace_import":
+            alias_node = next((c for c in child.named_children if c.type == "identifier"), None)
+            if alias_node is not None:
+                records.append(
+                    ImportRecord(
+                        module=module,
+                        imported_name="*",
+                        alias=_text(source, alias_node),
+                        import_type="ts_namespace",
+                        line_number=line_number,
+                    )
+                )
+        elif child.type == "named_imports":
+            for spec in child.named_children:
+                if spec.type != "import_specifier":
+                    continue
+                name_node = spec.child_by_field_name("name")
+                alias_node = spec.child_by_field_name("alias")
+                if name_node is None:
+                    continue
+                imported = _text(source, name_node)
+                records.append(
+                    ImportRecord(
+                        module=module,
+                        imported_name=imported,
+                        alias=_text(source, alias_node) if alias_node is not None else imported,
+                        import_type="ts_named",
+                        line_number=line_number,
+                    )
+                )
+    return records
+
+
 @dataclass(slots=True)
 class ExtractResult:
     symbols: list[SymbolRecord] = field(default_factory=list)
     edges: list[EdgeRecord] = field(default_factory=list)
+    imports: list[ImportRecord] = field(default_factory=list)
     truncated: bool = False
 
 
@@ -338,6 +501,14 @@ def extract_symbols(
                 and parent_record.kind in {"class", "interface"}
             ):
                 effective_kind = "method"
+            enclosing_class = next(
+                (
+                    record.qualified_name
+                    for record, _span in reversed(stack)
+                    if record.kind in {"class", "interface", "enum"}
+                ),
+                "",
+            )
 
             if language == "python":
                 signature = _python_signature(node, source, name)
@@ -359,6 +530,7 @@ def extract_symbols(
                 signature=signature,
                 docstring=docstring,
                 search_text=build_search_text(name, qualified, signature, docstring),
+                enclosing_class=enclosing_class,
             )
             records.append(record)
             stack.append((record, span))
@@ -400,8 +572,20 @@ def extract_symbols(
                     callee_name=callee_name,
                     edge_type=edge_type,
                     line_number=call_node.start_point[0] + 1,
+                    receiver_chain=callee_name,
+                    enclosing_class=active[-1].enclosing_class,
                 )
             )
+
+        import_captures = QueryCursor(_import_query(language)).captures(tree.root_node)
+        for capture_name, nodes in import_captures.items():
+            if not capture_name.startswith("import."):
+                continue
+            for import_node in nodes:
+                if language == "python":
+                    result.imports.extend(_parse_python_imports(import_node, source))
+                else:
+                    result.imports.extend(_parse_script_imports(import_node, source))
 
         result.symbols = records
         return result
@@ -458,6 +642,410 @@ def iter_source_files(repo_root: Path) -> Iterator[Path]:
             yield path
 
 
+@dataclass(frozen=True, slots=True)
+class _Sym:
+    id: int
+    name: str
+    qualified_name: str
+    kind: str
+    file_path: str
+    enclosing_class: str
+
+
+@dataclass(frozen=True, slots=True)
+class _ImportTarget:
+    import_id: int
+    alias: str
+    imported_name: str
+    import_type: str
+    target_path: str | None
+    submodule_path: str | None
+
+
+@dataclass(slots=True)
+class LinkStats:
+    same_class_or_file: int = 0
+    exact_import: int = 0
+    name_fallback: int = 0
+    unresolved: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.same_class_or_file + self.exact_import + self.name_fallback + self.unresolved
+
+    def as_dict(self) -> dict[str, int]:
+        return {
+            SAME_CLASS_OR_FILE: self.same_class_or_file,
+            EXACT_IMPORT: self.exact_import,
+            NAME_FALLBACK: self.name_fallback,
+            UNRESOLVED: self.unresolved,
+        }
+
+
+@dataclass(slots=True)
+class DirtyScan:
+    root: str
+    new: list[str] = field(default_factory=list)
+    modified: list[str] = field(default_factory=list)
+    deleted: list[str] = field(default_factory=list)
+    scanned: int = 0
+    elapsed_ms: float = 0.0
+
+    @property
+    def changed(self) -> list[str]:
+        return [*self.new, *self.modified]
+
+    @property
+    def is_dirty(self) -> bool:
+        return bool(self.new or self.modified or self.deleted)
+
+
+def _python_module_name(root: Path, path: str | Path) -> str:
+    try:
+        relative = Path(path).resolve().relative_to(root)
+    except ValueError:
+        return ""
+    parts = list(relative.with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def _absolute_python_module(root: Path, file_path: str, module: str) -> str:
+    if not module.startswith("."):
+        return module
+    dots = len(module) - len(module.lstrip("."))
+    tail = module[dots:]
+    current = _python_module_name(root, file_path)
+    parts = current.split(".") if current else []
+    if not Path(file_path).name.startswith("__init__."):
+        parts = parts[:-1]
+    up = max(0, dots - 1)
+    if up:
+        parts = parts[: max(0, len(parts) - up)]
+    if tail:
+        parts.extend(tail.split("."))
+    return ".".join(part for part in parts if part)
+
+
+def _resolve_script_target(file_path: str, module: str, file_set: set[str]) -> str | None:
+    if not module.startswith((".", "/")):
+        return None
+    base = (Path(file_path).parent / module).resolve()
+    candidates: list[Path] = []
+    if base.suffix:
+        candidates.append(base)
+    else:
+        for extension in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"):
+            candidates.append(base.with_suffix(extension))
+        for extension in (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"):
+            candidates.append(base / f"index{extension}")
+    for candidate in candidates:
+        candidate_str = str(candidate)
+        if candidate_str in file_set:
+            return candidate_str
+    return None
+
+
+def _chain_parts(chain: str) -> list[str]:
+    normalized = chain.replace("?.", ".").replace("()", "")
+    normalized = normalized.strip().strip(".")
+    return [part for part in normalized.split(".") if part]
+
+
+def _choose_symbol(candidates: Sequence[_Sym], receiver_parts: Sequence[str]) -> _Sym:
+    narrowed = list(candidates)
+    if len(receiver_parts) >= 2:
+        class_hint = receiver_parts[-2]
+        class_matches = [
+            candidate
+            for candidate in narrowed
+            if candidate.enclosing_class
+            and (
+                candidate.enclosing_class == class_hint
+                or candidate.enclosing_class.rsplit(".", 1)[-1] == class_hint
+            )
+        ]
+        if class_matches:
+            narrowed = class_matches
+    top_level = [candidate for candidate in narrowed if not candidate.enclosing_class]
+    if top_level:
+        narrowed = top_level
+    return min(narrowed, key=lambda c: (len(c.qualified_name), c.qualified_name, c.id))
+
+
+def _resolve_same_scope(
+    caller: _Sym,
+    parts: Sequence[str],
+    symbols_by_file: dict[str, list[_Sym]],
+    by_file_name: dict[str, dict[str, list[_Sym]]],
+) -> _Sym | None:
+    if not parts:
+        return None
+    name = parts[-1]
+    file_symbols = symbols_by_file.get(caller.file_path, [])
+    candidates = by_file_name.get(caller.file_path, {}).get(name, [])
+    if not candidates:
+        return None
+
+    receiver = parts[0]
+    if receiver in {"self", "this", "cls", "super"} and len(parts) <= 2:
+        if caller.enclosing_class:
+            in_class = [
+                candidate
+                for candidate in candidates
+                if candidate.enclosing_class == caller.enclosing_class
+            ]
+            if in_class:
+                return _choose_symbol(in_class, parts)
+        return None
+
+    if len(parts) == 1:
+        top_level = [candidate for candidate in candidates if not candidate.enclosing_class]
+        if top_level:
+            return _choose_symbol(top_level, parts)
+        if caller.enclosing_class:
+            in_class = [
+                candidate
+                for candidate in candidates
+                if candidate.enclosing_class == caller.enclosing_class
+            ]
+            if in_class:
+                return _choose_symbol(in_class, parts)
+        return _choose_symbol(candidates, parts)
+
+    class_symbols = [
+        symbol
+        for symbol in file_symbols
+        if symbol.name == receiver and symbol.kind in {"class", "interface", "enum"}
+    ]
+    for class_symbol in class_symbols:
+        in_class = [
+            candidate
+            for candidate in candidates
+            if candidate.enclosing_class == class_symbol.qualified_name
+        ]
+        if in_class:
+            return _choose_symbol(in_class, parts)
+    if caller.enclosing_class and receiver == caller.enclosing_class.rsplit(".", 1)[-1]:
+        in_class = [
+            candidate
+            for candidate in candidates
+            if candidate.enclosing_class == caller.enclosing_class
+        ]
+        if in_class:
+            return _choose_symbol(in_class, parts)
+    return None
+
+
+def _resolve_exact_import(
+    caller: _Sym,
+    parts: Sequence[str],
+    imports: Sequence[_ImportTarget],
+    by_file_name: dict[str, dict[str, list[_Sym]]],
+    symbols_by_file: dict[str, list[_Sym]],
+) -> tuple[_Sym | None, bool]:
+    """Return (symbol, import_was_known). Known imports never fall back by name."""
+    if not parts:
+        return None, False
+    alias = parts[0]
+    matching = [imp for imp in imports if imp.alias == alias]
+    if matching:
+        imp = max(matching, key=lambda item: item.import_id)
+        targets: list[str] = []
+        if imp.import_type == "python_from" and imp.submodule_path and len(parts) > 1:
+            targets.append(imp.submodule_path)
+        if imp.target_path:
+            targets.append(imp.target_path)
+        if not targets and imp.submodule_path:
+            targets.append(imp.submodule_path)
+        if not targets:
+            return None, True
+
+        if len(parts) == 1 and imp.imported_name not in {"", "*", "default"}:
+            wanted = imp.imported_name
+        else:
+            wanted = parts[-1]
+        for target in dict.fromkeys(targets):
+            candidates = by_file_name.get(target, {}).get(wanted, [])
+            if candidates:
+                return _choose_symbol(candidates, parts), True
+        if len(parts) == 1 and imp.imported_name == "default":
+            for target in dict.fromkeys(targets):
+                top = [
+                    symbol
+                    for symbol in symbols_by_file.get(target, [])
+                    if not symbol.enclosing_class
+                    and symbol.kind in {"class", "function", "interface", "enum"}
+                ]
+                if len(top) == 1:
+                    return top[0], True
+        return None, True
+
+    wildcard = [imp for imp in imports if imp.imported_name == "*" and imp.target_path]
+    wildcard_hits: list[_Sym] = []
+    for imp in wildcard:
+        assert imp.target_path is not None
+        wildcard_hits.extend(by_file_name.get(imp.target_path, {}).get(parts[-1], []))
+    if len(wildcard_hits) == 1:
+        return wildcard_hits[0], True
+    return None, False
+
+
+def _resolve_name_fallback(parts: Sequence[str], by_name: dict[str, list[_Sym]]) -> _Sym | None:
+    if not parts:
+        return None
+    candidates = by_name.get(parts[-1], [])
+    if not candidates:
+        return None
+    if len(parts) > 1:
+        receiver = parts[0]
+        class_matches = [
+            candidate
+            for candidate in candidates
+            if candidate.enclosing_class
+            and candidate.enclosing_class.rsplit(".", 1)[-1] == receiver
+        ]
+        if class_matches:
+            candidates = class_matches
+    return _choose_symbol(candidates, parts)
+
+
+def link_edges(database: Database, root: str | Path) -> LinkStats:
+    """Resolve every edge under ``root`` in strict precedence order."""
+    root_path = Path(root).expanduser().resolve()
+    files = database.files_for_root(str(root_path))
+    symbols = [
+        _Sym(
+            id=int(row["id"]),
+            name=str(row["name"]),
+            qualified_name=str(row["qualified_name"]),
+            kind=str(row["kind"]),
+            file_path=str(row["file_path"]),
+            enclosing_class=str(row["enclosing_class"] or ""),
+        )
+        for row in database.symbols_for_root(str(root_path))
+    ]
+    imports = database.imports_for_root(str(root_path))
+
+    by_id = {symbol.id: symbol for symbol in symbols}
+    by_name: dict[str, list[_Sym]] = defaultdict(list)
+    symbols_by_file: dict[str, list[_Sym]] = defaultdict(list)
+    by_file_name: dict[str, dict[str, list[_Sym]]] = defaultdict(lambda: defaultdict(list))
+    module_to_path: dict[str, str] = {}
+    file_set: set[str] = set()
+
+    for symbol in symbols:
+        by_name[symbol.name].append(symbol)
+        symbols_by_file[symbol.file_path].append(symbol)
+        by_file_name[symbol.file_path][symbol.name].append(symbol)
+
+    for row in files:
+        path = str(row["path"])
+        file_set.add(path)
+        if row["language"] == "python":
+            module = _python_module_name(root_path, path)
+            if module and (module not in module_to_path or path.endswith("__init__.py")):
+                module_to_path[module] = path
+
+    imports_by_file: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in imports:
+        imports_by_file[str(row["file_path"])].append(row)
+
+    stats = LinkStats()
+    edge_updates: list[tuple[int, int | None, str]] = []
+    import_updates: list[tuple[str | None, int]] = []
+    for file_row in files:
+        file_path = str(file_row["path"])
+        resolved_imports: list[_ImportTarget] = []
+        for row in imports_by_file.get(file_path, []):
+            module = str(row["module"])
+            imported = str(row["imported_name"])
+            import_type = str(row["import_type"])
+            target_path: str | None = None
+            submodule_path: str | None = None
+            if file_row["language"] == "python":
+                absolute = _absolute_python_module(root_path, file_path, module)
+                if import_type == "python_from":
+                    target_path = module_to_path.get(absolute)
+                    if imported not in {"", "*"}:
+                        submodule_path = module_to_path.get(
+                            f"{absolute}.{imported}" if absolute else imported
+                        )
+                else:
+                    target_path = module_to_path.get(absolute)
+            else:
+                target_path = _resolve_script_target(file_path, module, file_set)
+            resolved_imports.append(
+                _ImportTarget(
+                    import_id=int(row["id"]),
+                    alias=str(row["alias"]),
+                    imported_name=imported,
+                    import_type=import_type,
+                    target_path=target_path,
+                    submodule_path=submodule_path,
+                )
+            )
+            import_updates.append((target_path or submodule_path, int(row["id"])))
+
+        for edge in database.edges_for_file(file_path):
+            caller = by_id.get(int(edge["caller_id"]))
+            if caller is None:
+                continue
+            parts = _chain_parts(str(edge["receiver_chain"] or edge["callee_name"]))
+            same_scope = _resolve_same_scope(caller, parts, symbols_by_file, by_file_name)
+            if same_scope is not None:
+                edge_updates.append((int(edge["id"]), same_scope.id, SAME_CLASS_OR_FILE))
+                stats.same_class_or_file += 1
+                continue
+            exact, import_known = _resolve_exact_import(
+                caller, parts, resolved_imports, by_file_name, symbols_by_file
+            )
+            if exact is not None:
+                edge_updates.append((int(edge["id"]), exact.id, EXACT_IMPORT))
+                stats.exact_import += 1
+                continue
+            if import_known:
+                edge_updates.append((int(edge["id"]), None, UNRESOLVED))
+                stats.unresolved += 1
+                continue
+            fallback = _resolve_name_fallback(parts, by_name)
+            if fallback is not None:
+                edge_updates.append((int(edge["id"]), fallback.id, NAME_FALLBACK))
+                stats.name_fallback += 1
+            else:
+                edge_updates.append((int(edge["id"]), None, UNRESOLVED))
+                stats.unresolved += 1
+
+        if len(edge_updates) >= 2_000:
+            database.update_link_results(edge_updates)
+            edge_updates.clear()
+
+    if edge_updates:
+        database.update_link_results(edge_updates)
+    if import_updates:
+        database.update_import_targets(import_updates)
+    return stats
+
+
+def git_head_for(root: str | Path) -> str | None:
+    """Read the current short HEAD. Never initializes or mutates a repository."""
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(Path(root).resolve()), "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    value = completed.stdout.strip()
+    return value or None
+
+
 @dataclass(slots=True)
 class IndexResult:
     repo_root: str
@@ -476,6 +1064,8 @@ class IndexResult:
     available_ram_mb: int = 0
     aborted: bool = False
     abort_reason: str | None = None
+    git_head: str | None = None
+    resolution_counts: dict[str, int] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
@@ -496,6 +1086,8 @@ class IndexResult:
             "available_ram_mb": self.available_ram_mb,
             "aborted": self.aborted,
             "abort_reason": self.abort_reason,
+            "git_head": self.git_head,
+            "resolution_counts": self.resolution_counts,
             "errors": self.errors[:20],
         }
         return data
@@ -512,7 +1104,14 @@ class Indexer:
         self.db = database or Database()
         self.limits = limits or ResourceLimits()
 
-    def index_repo(self, repo_path: str | Path = ".", *, force: bool = False) -> IndexResult:
+    def index_repo(
+        self,
+        repo_path: str | Path = ".",
+        *,
+        force: bool = False,
+        selected_paths: Sequence[str | Path] | None = None,
+        deleted_paths: Sequence[str] | None = None,
+    ) -> IndexResult:
         root = Path(repo_path).expanduser().resolve()
         if not root.is_dir():
             raise NotADirectoryError(f"Not a directory: {root}")
@@ -525,12 +1124,18 @@ class Indexer:
         batch: list[FileIndex] = []
         pending_symbols = 0
         pending_edges = 0
-        walk_completed = False
+        completed = False
+        explicit_scope = selected_paths is not None
+        candidates: Iterator[Path] | list[Path]
+        if selected_paths is None:
+            candidates = iter_source_files(root)
+        else:
+            candidates = [Path(path) for path in selected_paths]
 
         with self.db.connect(write=True) as conn:
             self.db.create_seen_table(conn)
             try:
-                for path in iter_source_files(root):
+                for path in candidates:
                     result.files_scanned += 1
                     key = str(path.resolve())
 
@@ -550,9 +1155,11 @@ class Indexer:
                     sha, size, mtime, skip_reason = _hash_file(path, self.limits.max_file_bytes)
                     if skip_reason == "too_large":
                         result.files_skipped_large += 1
+                        self.db.forget_file(conn, key)
                         continue
                     if skip_reason == "binary":
                         result.files_skipped_binary += 1
+                        self.db.forget_file(conn, key)
                         continue
                     if skip_reason == "empty":
                         result.files_skipped_empty += 1
@@ -619,6 +1226,7 @@ class Indexer:
                         language=language,
                         symbols=extracted.symbols,
                         edges=extracted.edges,
+                        imports=extracted.imports,
                     )
                     del source, extracted
                     batch.append(item)
@@ -641,21 +1249,98 @@ class Indexer:
                             result.abort_reason = str(exc)
                             break
                 else:
-                    walk_completed = True
+                    completed = True
 
                 if batch:
                     self._flush(conn, batch, result)
 
-                if walk_completed:
-                    result.files_deleted = self.db.sync_deletions(conn, root=str(root))
+                if completed:
+                    if explicit_scope:
+                        if deleted_paths:
+                            result.files_deleted = self.db.delete_files(conn, deleted_paths)
+                    else:
+                        result.files_deleted = self.db.sync_deletions(conn, root=str(root))
             finally:
                 batch.clear()
                 del batch
                 gc.collect()
 
+        if completed and not result.aborted:
+            try:
+                check_available_ram(self.limits.min_free_ram_mb)
+                result.resolution_counts = link_edges(self.db, root).as_dict()
+            except MemoryGuardError as exc:
+                result.aborted = True
+                result.abort_reason = str(exc)
+            except Exception as exc:  # noqa: BLE001 - indexing remains usable without tiers
+                self._add_error(result, f"linker: {type(exc).__name__}: {exc}")
+
+        result.git_head = git_head_for(root)
+        self.db.register_root(str(root), git_head=result.git_head, indexed_at=utc_now())
         result.elapsed_sec = time.monotonic() - started
         result.available_ram_mb = available_ram_mb()
         return result
+
+    def index_paths(
+        self,
+        repo_path: str | Path,
+        changed_paths: Sequence[str | Path],
+        deleted_paths: Sequence[str] = (),
+    ) -> IndexResult:
+        """Re-index only the given changed/new/deleted files (auto-sync path)."""
+        return self.index_repo(
+            repo_path,
+            selected_paths=changed_paths,
+            deleted_paths=deleted_paths,
+        )
+
+    def fast_changes(self, repo_path: str | Path) -> DirtyScan:
+        """mtime/size scan with ``os.scandir``; no file contents are read."""
+        root = Path(repo_path).expanduser().resolve()
+        started = time.perf_counter()
+        manifest = self.db.file_manifest(str(root))
+        scan = DirtyScan(root=str(root))
+        if not root.is_dir():
+            scan.deleted = sorted(manifest)
+            scan.elapsed_ms = round((time.perf_counter() - started) * 1000, 3)
+            return scan
+
+        seen: set[str] = set()
+        stack: list[Path] = [root]
+        while stack:
+            directory = stack.pop()
+            try:
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                if entry.name not in IGNORED_DIRS and not entry.name.startswith(
+                                    ".ast-squeeze"
+                                ):
+                                    stack.append(Path(entry.path))
+                                continue
+                            if not entry.is_file():
+                                continue
+                            if entry.name.startswith(".") or language_for_path(entry.name) is None:
+                                continue
+                            path = str(Path(entry.path).resolve())
+                            stat = entry.stat()
+                        except OSError:
+                            continue
+                        scan.scanned += 1
+                        seen.add(path)
+                        previous = manifest.get(path)
+                        if previous is None:
+                            scan.new.append(path)
+                        elif abs(previous[0] - stat.st_mtime) > 1e-6 or previous[1] != stat.st_size:
+                            scan.modified.append(path)
+            except OSError:
+                continue
+        scan.new.sort()
+        scan.modified.sort()
+        scan.deleted = sorted(path for path in manifest if path not in seen)
+        scan.elapsed_ms = round((time.perf_counter() - started) * 1000, 3)
+        return scan
 
     def _flush(self, conn: Any, batch: list[FileIndex], result: IndexResult) -> None:
         if not batch:
@@ -704,6 +1389,13 @@ def format_index_result(result: IndexResult) -> str:
         ),
         f"  elapsed={result.elapsed_sec:.2f}s available_ram={result.available_ram_mb} MiB",
     ]
+    if result.git_head:
+        lines.append(f"  git_head={result.git_head}")
+    if result.resolution_counts:
+        tiers = ", ".join(
+            f"{tier}={count}" for tier, count in sorted(result.resolution_counts.items())
+        )
+        lines.append(f"  tiers: {tiers}")
     if result.abort_reason:
         lines.append(f"  reason: {result.abort_reason}")
     for error in result.errors:
