@@ -1,0 +1,65 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ast-squeeze-mcp"
+version = "0.1.0"
+description = "Incremental AST call-graph indexer and deterministic context compressor exposed as an MCP server."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "ast-squeeze-mcp contributors" }]
+keywords = ["mcp", "tree-sitter", "code-search", "context-compression", "sqlite"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Topic :: Text Processing :: Indexing",
+]
+dependencies = [
+  "mcp>=2.0.0,<3",
+  "pydantic>=2.10",
+  "tree-sitter>=0.26.1,<0.28",
+  "tree-sitter-python>=0.25.0",
+  "tree-sitter-typescript>=0.23.2",
+  "tree-sitter-javascript>=0.23.1",
+  "tiktoken>=0.8",
+  "psutil>=6.0",
+]
+
+[project.optional-dependencies]
+bench = [
+  "datasets>=3.0",
+  "huggingface_hub>=0.27",
+]
+dev = [
+  "pytest>=8.0",
+  "datasets>=3.0",
+  "huggingface_hub>=0.27",
+]
+
+[project.scripts]
+ast-squeeze-mcp = "ast_squeeze_mcp.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["error::ResourceWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "ISC", "FLY", "BLE", "PYI"]
+
+[tool.coverage.run]
+source = ["ast_squeeze_mcp"]

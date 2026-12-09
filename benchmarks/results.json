@@ -1,0 +1,74 @@
+{
+  "benchmark": "CodeSearchNetRetrieval-500 (Python)",
+  "corpus": {
+    "edges": 3912,
+    "files": 500,
+    "index_seconds": 0.172,
+    "indexed_files": 500,
+    "queries": 500,
+    "symbols": 542
+  },
+  "dataset": {
+    "detail": "python configs, streaming, 500 queries / 500 docs",
+    "fallback_note": null,
+    "id": "mteb/CodeSearchNetRetrieval"
+  },
+  "elapsed_sec": 12.02,
+  "environment": {
+    "ast_squeeze_version": "0.1.0",
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "processor": "arm",
+    "python": "3.12.13"
+  },
+  "generated_at": "2026-12-09T12:48:46+00:00",
+  "index_result": {
+    "abort_reason": null,
+    "aborted": false,
+    "available_ram_mb": 9106,
+    "batches_committed": 3,
+    "edges_indexed": 3912,
+    "elapsed_sec": 0.172,
+    "errors": [],
+    "files_deleted": 0,
+    "files_failed": 0,
+    "files_indexed": 500,
+    "files_scanned": 500,
+    "files_skipped_binary": 0,
+    "files_skipped_empty": 0,
+    "files_skipped_large": 0,
+    "files_unchanged": 0,
+    "repo_root": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-bench-infjn7fa",
+    "symbols_indexed": 542
+  },
+  "memory": {
+    "available_ram_mb_after": 9130,
+    "available_ram_mb_before": 9184,
+    "rss_mb_end": 194.98,
+    "rss_mb_start": 27.77,
+    "status": {
+      "available_mb": 9130,
+      "percent_used": 62.8,
+      "threshold_mb": 512,
+      "total_mb": 24576
+    }
+  },
+  "retrieval": {
+    "ast_squeeze_symbol_slice": {
+      "mrr_at_5": 0.466,
+      "queries": 500,
+      "queries_hit": 308,
+      "recall_at_5": 0.616,
+      "tokens_avg": 900.46,
+      "tokens_total": 450230
+    },
+    "naive_grep_full_file": {
+      "mrr_at_5": 0.1771,
+      "queries": 500,
+      "queries_hit": 154,
+      "recall_at_5": 0.308,
+      "tokens_avg": 3715.54,
+      "tokens_total": 1857769
+    },
+    "token_reduction_pct": 75.77
+  }
+}
