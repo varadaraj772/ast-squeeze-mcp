@@ -200,6 +200,16 @@ def _naive_trace(
     }
 
 
+def _stable_payload(value: Any, root: Path) -> Any:
+    if isinstance(value, dict):
+        return {key: _stable_payload(item, root) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_stable_payload(item, root) for item in value]
+    if isinstance(value, str):
+        return value.replace(str(root.resolve()), "<repo>")
+    return value
+
+
 async def _mcp_trace_async(
     server: Any,
     root: Path,
@@ -216,7 +226,9 @@ async def _mcp_trace_async(
         nonlocal tool_calls, tokens
         tool_calls += 1
         payload = result.structured_content or {}
-        tokens += count_tokens(json.dumps(payload, sort_keys=True, default=str))
+        stable_payload = dict(_stable_payload(payload, root))
+        stable_payload["sync_ms"] = 0.0
+        tokens += count_tokens(json.dumps(stable_payload, sort_keys=True, default=str))
         return payload
 
     search = record(

@@ -3,7 +3,7 @@
   "corpus": {
     "edges": 3912,
     "files": 500,
-    "index_seconds": 0.359,
+    "index_seconds": 0.339,
     "indexed_files": 500,
     "queries": 500,
     "symbols": 542
@@ -13,21 +13,21 @@
     "fallback_note": null,
     "id": "mteb/CodeSearchNetRetrieval"
   },
-  "elapsed_sec": 13.03,
+  "elapsed_sec": 13.38,
   "environment": {
     "ast_squeeze_version": "0.1.0",
     "platform": "macOS-26.7.3-arm64-arm-64bit",
     "processor": "arm",
     "python": "3.12.13"
   },
-  "generated_at": "2026-12-09T13:25:00+00:00",
+  "generated_at": "2026-12-10T13:17:35+00:00",
   "index_result": {
     "abort_reason": null,
     "aborted": false,
-    "available_ram_mb": 8510,
+    "available_ram_mb": 7151,
     "batches_committed": 3,
     "edges_indexed": 3912,
-    "elapsed_sec": 0.359,
+    "elapsed_sec": 0.339,
     "errors": [],
     "files_deleted": 0,
     "files_failed": 0,
@@ -38,23 +38,24 @@
     "files_skipped_large": 0,
     "files_unchanged": 0,
     "git_head": null,
-    "repo_root": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-bench-bfrfg1fh",
+    "repo_root": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-bench-b7xu2hfv",
     "resolution_counts": {
       "EXACT_IMPORT": 0,
-      "NAME_FALLBACK": 618,
+      "EXTERNAL_OR_BUILTIN": 1724,
+      "NAME_FALLBACK": 443,
       "SAME_CLASS_OR_FILE": 31,
-      "UNRESOLVED": 3263
+      "UNRESOLVED": 1714
     },
     "symbols_indexed": 542
   },
   "memory": {
-    "available_ram_mb_after": 8506,
-    "available_ram_mb_before": 8456,
-    "rss_mb_end": 195.8,
+    "available_ram_mb_after": 7113,
+    "available_ram_mb_before": 7431,
+    "rss_mb_end": 195.53,
     "rss_mb_start": 27.92,
     "status": {
-      "available_mb": 8506,
-      "percent_used": 65.4,
+      "available_mb": 7113,
+      "percent_used": 71.1,
       "threshold_mb": 512,
       "total_mb": 24576
     }

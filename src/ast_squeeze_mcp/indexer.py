@@ -14,11 +14,13 @@ Only Python, TypeScript/TSX and JavaScript are parsed.  Other files are skipped.
 
 from __future__ import annotations
 
+import builtins
 import gc
 import hashlib
 import os
 import re
 import subprocess
+import sys
 import textwrap
 import time
 from collections import defaultdict
@@ -35,6 +37,7 @@ from tree_sitter import Language, Parser, Query, QueryCursor
 
 from .db import (
     EXACT_IMPORT,
+    EXTERNAL_OR_BUILTIN,
     NAME_FALLBACK,
     SAME_CLASS_OR_FILE,
     UNRESOLVED,
@@ -42,6 +45,7 @@ from .db import (
     EdgeRecord,
     FileIndex,
     ImportRecord,
+    LocalBindingRecord,
     SymbolRecord,
     build_search_text,
     utc_now,
@@ -130,8 +134,14 @@ PYTHON_IMPORT_QUERY = """
 (import_from_statement) @import.py_from
 """
 
+PYTHON_BINDING_QUERY = """
+(assignment left: (identifier) @bind.alias right: (identifier) @bind.value) @bind
+(assignment left: (identifier) @bind.alias right: (attribute) @bind.value) @bind
+"""
+
 SCRIPT_IMPORT_QUERY = """
 (import_statement) @import.script
+(export_statement) @export.script
 """
 
 _DEF_CAPTURES: dict[str, str] = {
@@ -149,6 +159,133 @@ _MAX_SIGNATURE_CHARS = 500
 _MAX_DOCSTRING_CHARS = 1_000
 _MAX_CALLEE_CHARS = 200
 _READ_CHUNK = 256 * 1024
+
+PYTHON_BUILTINS = frozenset(name for name in dir(builtins) if not name.startswith("_")) | frozenset(
+    {"__import__"}
+)
+PYTHON_STDLIB = frozenset(sys.stdlib_module_names)
+PYTEST_FIXTURES = frozenset(
+    {
+        "capfd",
+        "caplog",
+        "capsys",
+        "monkeypatch",
+        "pytestconfig",
+        "recwarn",
+        "request",
+        "tmp_path",
+        "tmp_path_factory",
+    }
+)
+COMMON_EXTERNAL_METHODS = frozenset(
+    {
+        "add",
+        "add_argument",
+        "add_parser",
+        "add_subparsers",
+        "append",
+        "as_posix",
+        "basicConfig",
+        "chdir",
+        "child_by_field_name",
+        "clear",
+        "close",
+        "commit",
+        "connect",
+        "copy",
+        "count",
+        "cursor",
+        "decode",
+        "digest",
+        "dump",
+        "dumps",
+        "embed",
+        "encode",
+        "endswith",
+        "execute",
+        "executemany",
+        "executescript",
+        "exists",
+        "extend",
+        "factory",
+        "fetchall",
+        "fetchone",
+        "find",
+        "findall",
+        "format",
+        "format_map",
+        "frombytes",
+        "get",
+        "getLogger",
+        "glob",
+        "group",
+        "groups",
+        "hexdigest",
+        "info",
+        "is_dir",
+        "is_file",
+        "items",
+        "join",
+        "keys",
+        "kill",
+        "list_tools",
+        "loads",
+        "lower",
+        "lstrip",
+        "match",
+        "memory_info",
+        "mkdir",
+        "model_copy",
+        "model_dump",
+        "open",
+        "parse",
+        "parse_args",
+        "pop",
+        "read",
+        "read_bytes",
+        "read_text",
+        "readline",
+        "readlines",
+        "readouterr",
+        "relative_to",
+        "remove",
+        "replace",
+        "resolve",
+        "rglob",
+        "rmdir",
+        "rollback",
+        "rsplit",
+        "rstrip",
+        "run",
+        "search",
+        "set_defaults",
+        "setattr",
+        "setdefault",
+        "setenv",
+        "sort",
+        "split",
+        "splitlines",
+        "stat",
+        "startswith",
+        "strip",
+        "sub",
+        "title",
+        "tobytes",
+        "tolist",
+        "tool",
+        "unlink",
+        "update",
+        "upper",
+        "values",
+        "wait",
+        "with_name",
+        "with_suffix",
+        "write",
+        "write_bytes",
+        "write_text",
+        "writelines",
+    }
+)
 
 
 def language_for_path(path: str | Path) -> str | None:
@@ -188,6 +325,11 @@ def _parser(language: str) -> Parser:
 def _import_query(language: str) -> Query:
     source = PYTHON_IMPORT_QUERY if language == "python" else SCRIPT_IMPORT_QUERY
     return Query(_language(language), source)
+
+
+@lru_cache(maxsize=1)
+def _binding_query() -> Query:
+    return Query(_language("python"), PYTHON_BINDING_QUERY)
 
 
 def _text(source: bytes, node: Any) -> str:
@@ -413,11 +555,69 @@ def _parse_script_imports(node: Any, source: bytes) -> list[ImportRecord]:
     return records
 
 
+def _parse_script_exports(node: Any, source: bytes) -> list[ImportRecord]:
+    source_node = node.child_by_field_name("source")
+    if source_node is None:
+        return []
+    module = _text(source, source_node).strip().strip("'\"")
+    if not module:
+        return []
+    line_number = node.start_point[0] + 1
+    clause = next((c for c in node.named_children if c.type == "export_clause"), None)
+    if clause is None:
+        if "*" in _text(source, node):
+            return [
+                ImportRecord(
+                    module=module,
+                    imported_name="*",
+                    alias="*",
+                    import_type="ts_export_star",
+                    line_number=line_number,
+                )
+            ]
+        return []
+    records: list[ImportRecord] = []
+    for spec in clause.named_children:
+        if spec.type != "export_specifier":
+            continue
+        name_node = spec.child_by_field_name("name")
+        alias_node = spec.child_by_field_name("alias")
+        if name_node is None:
+            continue
+        imported = _text(source, name_node)
+        records.append(
+            ImportRecord(
+                module=module,
+                imported_name=imported,
+                alias=_text(source, alias_node) if alias_node is not None else imported,
+                import_type="ts_export",
+                line_number=line_number,
+            )
+        )
+    return records
+
+
+def _enclosing_scope(records: Sequence[SymbolRecord], node: Any) -> str:
+    best: SymbolRecord | None = None
+    for record in records:
+        if (
+            record.start_byte <= node.start_byte
+            and record.end_byte >= node.end_byte
+            and (
+                best is None
+                or (record.end_byte - record.start_byte) < (best.end_byte - best.start_byte)
+            )
+        ):
+            best = record
+    return best.qualified_name if best is not None else ""
+
+
 @dataclass(slots=True)
 class ExtractResult:
     symbols: list[SymbolRecord] = field(default_factory=list)
     edges: list[EdgeRecord] = field(default_factory=list)
     imports: list[ImportRecord] = field(default_factory=list)
+    bindings: list[LocalBindingRecord] = field(default_factory=list)
     truncated: bool = False
 
 
@@ -579,15 +779,38 @@ def extract_symbols(
 
         import_captures = QueryCursor(_import_query(language)).captures(tree.root_node)
         for capture_name, nodes in import_captures.items():
-            if not capture_name.startswith("import."):
-                continue
             for import_node in nodes:
                 if language == "python":
-                    result.imports.extend(_parse_python_imports(import_node, source))
-                else:
+                    if capture_name.startswith("import."):
+                        result.imports.extend(_parse_python_imports(import_node, source))
+                elif capture_name.startswith("import."):
                     result.imports.extend(_parse_script_imports(import_node, source))
+                elif capture_name.startswith("export."):
+                    result.imports.extend(_parse_script_exports(import_node, source))
 
         result.symbols = records
+        if language == "python":
+            for _pattern, captures in QueryCursor(_binding_query()).matches(tree.root_node):
+                alias_nodes = captures.get("bind.alias")
+                value_nodes = captures.get("bind.value")
+                bind_nodes = captures.get("bind")
+                if not alias_nodes or not value_nodes or not bind_nodes:
+                    continue
+                alias = _text(source, alias_nodes[0])
+                expression = _text(source, value_nodes[0])
+                if not alias or not expression:
+                    continue
+                bind_node = bind_nodes[0]
+                result.bindings.append(
+                    LocalBindingRecord(
+                        alias=alias,
+                        expression=expression,
+                        scope=_enclosing_scope(records, bind_node),
+                        line_number=bind_node.start_point[0] + 1,
+                    )
+                )
+                if len(result.bindings) >= 2_000:
+                    break
         return result
     finally:
         # Drop tree/node references before the caller reads the next file.
@@ -658,6 +881,7 @@ class _ImportTarget:
     alias: str
     imported_name: str
     import_type: str
+    module: str
     target_path: str | None
     submodule_path: str | None
 
@@ -667,17 +891,25 @@ class LinkStats:
     same_class_or_file: int = 0
     exact_import: int = 0
     name_fallback: int = 0
+    external_or_builtin: int = 0
     unresolved: int = 0
 
     @property
     def total(self) -> int:
-        return self.same_class_or_file + self.exact_import + self.name_fallback + self.unresolved
+        return (
+            self.same_class_or_file
+            + self.exact_import
+            + self.name_fallback
+            + self.external_or_builtin
+            + self.unresolved
+        )
 
     def as_dict(self) -> dict[str, int]:
         return {
             SAME_CLASS_OR_FILE: self.same_class_or_file,
             EXACT_IMPORT: self.exact_import,
             NAME_FALLBACK: self.name_fallback,
+            EXTERNAL_OR_BUILTIN: self.external_or_builtin,
             UNRESOLVED: self.unresolved,
         }
 
@@ -748,8 +980,19 @@ def _resolve_script_target(file_path: str, module: str, file_set: set[str]) -> s
 
 
 def _chain_parts(chain: str) -> list[str]:
-    normalized = chain.replace("?.", ".").replace("()", "")
-    normalized = normalized.strip().strip(".")
+    normalized = chain.replace("?.", ".")
+    kept: list[str] = []
+    depth = 0
+    for char in normalized:
+        if char == "(":
+            depth += 1
+            continue
+        if char == ")":
+            depth = max(0, depth - 1)
+            continue
+        if depth == 0:
+            kept.append(char)
+    normalized = "".join(kept).strip().strip(".")
     return [part for part in normalized.split(".") if part]
 
 
@@ -838,18 +1081,73 @@ def _resolve_same_scope(
     return None
 
 
+def _lookup_exported_symbol(
+    target: str,
+    wanted: str,
+    parts: Sequence[str],
+    by_file_name: dict[str, dict[str, list[_Sym]]],
+    symbols_by_file: dict[str, list[_Sym]],
+    resolved_imports_by_file: dict[str, list[_ImportTarget]],
+    seen: frozenset[tuple[str, str]] = frozenset(),
+    depth: int = 0,
+) -> _Sym | None:
+    """Follow Python and TS barrel re-exports to a concrete symbol."""
+    key = (target, wanted)
+    if depth > 8 or key in seen:
+        return None
+    candidates = by_file_name.get(target, {}).get(wanted, [])
+    if candidates:
+        return _choose_symbol(candidates, parts)
+
+    for imp in resolved_imports_by_file.get(target, []):
+        if imp.import_type not in {"python_from", "ts_export", "ts_export_star"}:
+            continue
+        if imp.imported_name == "*":
+            export_name = wanted
+        elif imp.alias == wanted:
+            export_name = imp.imported_name
+        else:
+            continue
+        if export_name in {"", "*", "default"}:
+            export_name = wanted
+        targets: list[str] = []
+        if imp.submodule_path:
+            targets.append(imp.submodule_path)
+        if imp.target_path:
+            targets.append(imp.target_path)
+        for next_target in dict.fromkeys(targets):
+            found = _lookup_exported_symbol(
+                next_target,
+                export_name,
+                parts,
+                by_file_name,
+                symbols_by_file,
+                resolved_imports_by_file,
+                seen | {key},
+                depth + 1,
+            )
+            if found is not None:
+                return found
+    return None
+
+
 def _resolve_exact_import(
     caller: _Sym,
     parts: Sequence[str],
     imports: Sequence[_ImportTarget],
     by_file_name: dict[str, dict[str, list[_Sym]]],
     symbols_by_file: dict[str, list[_Sym]],
+    resolved_imports_by_file: dict[str, list[_ImportTarget]],
 ) -> tuple[_Sym | None, bool]:
     """Return (symbol, import_was_known). Known imports never fall back by name."""
     if not parts:
         return None, False
     alias = parts[0]
-    matching = [imp for imp in imports if imp.alias == alias]
+    matching = [
+        imp
+        for imp in imports
+        if imp.alias == alias and imp.import_type not in {"ts_export", "ts_export_star"}
+    ]
     if matching:
         imp = max(matching, key=lambda item: item.import_id)
         targets: list[str] = []
@@ -870,6 +1168,16 @@ def _resolve_exact_import(
             candidates = by_file_name.get(target, {}).get(wanted, [])
             if candidates:
                 return _choose_symbol(candidates, parts), True
+            exported = _lookup_exported_symbol(
+                target,
+                wanted,
+                parts,
+                by_file_name,
+                symbols_by_file,
+                resolved_imports_by_file,
+            )
+            if exported is not None:
+                return exported, True
         if len(parts) == 1 and imp.imported_name == "default":
             for target in dict.fromkeys(targets):
                 top = [
@@ -882,14 +1190,110 @@ def _resolve_exact_import(
                     return top[0], True
         return None, True
 
-    wildcard = [imp for imp in imports if imp.imported_name == "*" and imp.target_path]
+    wildcard = [
+        imp
+        for imp in imports
+        if imp.imported_name == "*"
+        and imp.import_type not in {"ts_export_star"}
+        and (imp.target_path or imp.submodule_path)
+    ]
     wildcard_hits: list[_Sym] = []
     for imp in wildcard:
-        assert imp.target_path is not None
-        wildcard_hits.extend(by_file_name.get(imp.target_path, {}).get(parts[-1], []))
+        for target in dict.fromkeys(path for path in (imp.submodule_path, imp.target_path) if path):
+            direct = by_file_name.get(target, {}).get(parts[-1], [])
+            wildcard_hits.extend(direct)
+            if not direct:
+                exported = _lookup_exported_symbol(
+                    target,
+                    parts[-1],
+                    parts,
+                    by_file_name,
+                    symbols_by_file,
+                    resolved_imports_by_file,
+                )
+                if exported is not None:
+                    wildcard_hits.append(exported)
     if len(wildcard_hits) == 1:
         return wildcard_hits[0], True
     return None, False
+
+
+def _classify_external_or_builtin(
+    parts: Sequence[str], imports: Sequence[_ImportTarget], raw_chain: str = ""
+) -> bool:
+    if not parts:
+        return False
+    alias = parts[0]
+    matching = [
+        imp
+        for imp in imports
+        if imp.alias == alias and imp.import_type not in {"ts_export", "ts_export_star"}
+    ]
+    if matching:
+        imp = max(matching, key=lambda item: item.import_id)
+        if imp.target_path is not None or imp.submodule_path is not None:
+            return False
+        return not imp.module.startswith(".")
+
+    first = parts[0]
+    if first in PYTEST_FIXTURES:
+        return True
+    if first not in {"self", "this", "cls", "super"}:
+        if first in PYTHON_BUILTINS or first in PYTHON_STDLIB:
+            return True
+        if first in {"logger", "console"} or "logger" in parts[:-1] or "console" in parts[:-1]:
+            return True
+    if len(parts) > 1 and parts[-1] in COMMON_EXTERNAL_METHODS:
+        return True
+    return (
+        len(parts) == 1
+        and parts[-1] in COMMON_EXTERNAL_METHODS
+        and ("." in raw_chain or "(" in raw_chain)
+    )
+
+
+def _scope_chain(qualified_name: str) -> list[str]:
+    parts = qualified_name.split(".") if qualified_name else []
+    scopes = [".".join(parts[:index]) for index in range(len(parts), 0, -1)]
+    scopes.append("")
+    return scopes
+
+
+def _resolve_local_alias(
+    caller: _Sym,
+    parts: Sequence[str],
+    bindings: dict[str, dict[str, dict[str, str]]],
+    imports: Sequence[_ImportTarget],
+    by_file_name: dict[str, dict[str, list[_Sym]]],
+    symbols_by_file: dict[str, list[_Sym]],
+    resolved_imports_by_file: dict[str, list[_ImportTarget]],
+) -> tuple[_Sym | None, bool, bool]:
+    """Resolve simple local aliases of imported symbols. Returns (sym, known, external)."""
+    if len(parts) != 1:
+        return None, False, False
+    file_bindings = bindings.get(caller.file_path, {})
+    expression: str | None = None
+    for scope in _scope_chain(caller.qualified_name):
+        expression = file_bindings.get(scope, {}).get(parts[0])
+        if expression is not None:
+            break
+    if expression is None:
+        return None, False, False
+    expression_parts = _chain_parts(expression)
+    if not expression_parts:
+        return None, True, False
+    target, import_known = _resolve_exact_import(
+        caller,
+        expression_parts,
+        imports,
+        by_file_name,
+        symbols_by_file,
+        resolved_imports_by_file,
+    )
+    if target is not None:
+        return target, True, False
+    external = _classify_external_or_builtin(expression_parts, imports, expression)
+    return None, import_known or not external, external
 
 
 def _resolve_name_fallback(parts: Sequence[str], by_name: dict[str, list[_Sym]]) -> _Sym | None:
@@ -945,16 +1349,30 @@ def link_edges(database: Database, root: str | Path) -> LinkStats:
         file_set.add(path)
         if row["language"] == "python":
             module = _python_module_name(root_path, path)
-            if module and (module not in module_to_path or path.endswith("__init__.py")):
-                module_to_path[module] = path
+            names = [module]
+            parts = module.split(".") if module else []
+            if len(parts) > 1 and parts[0] in {"src", "lib"}:
+                names.append(".".join(parts[1:]))
+            for name in names:
+                if not name:
+                    continue
+                if name not in module_to_path or path.endswith("__init__.py"):
+                    module_to_path[name] = path
 
     imports_by_file: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in imports:
         imports_by_file[str(row["file_path"])].append(row)
 
+    bindings_by_file: dict[str, dict[str, dict[str, str]]] = defaultdict(lambda: defaultdict(dict))
+    for row in database.bindings_for_root(str(root_path)):
+        bindings_by_file[str(row["file_path"])][str(row["scope"])][str(row["alias"])] = str(
+            row["expression"]
+        )
+
     stats = LinkStats()
     edge_updates: list[tuple[int, int | None, str]] = []
     import_updates: list[tuple[str | None, int]] = []
+    resolved_imports_by_file: dict[str, list[_ImportTarget]] = {}
     for file_row in files:
         file_path = str(file_row["path"])
         resolved_imports: list[_ImportTarget] = []
@@ -982,12 +1400,17 @@ def link_edges(database: Database, root: str | Path) -> LinkStats:
                     alias=str(row["alias"]),
                     imported_name=imported,
                     import_type=import_type,
+                    module=module,
                     target_path=target_path,
                     submodule_path=submodule_path,
                 )
             )
             import_updates.append((target_path or submodule_path, int(row["id"])))
+        resolved_imports_by_file[file_path] = resolved_imports
 
+    for file_row in files:
+        file_path = str(file_row["path"])
+        resolved_imports = resolved_imports_by_file.get(file_path, [])
         for edge in database.edges_for_file(file_path):
             caller = by_id.get(int(edge["caller_id"]))
             if caller is None:
@@ -999,11 +1422,43 @@ def link_edges(database: Database, root: str | Path) -> LinkStats:
                 stats.same_class_or_file += 1
                 continue
             exact, import_known = _resolve_exact_import(
-                caller, parts, resolved_imports, by_file_name, symbols_by_file
+                caller,
+                parts,
+                resolved_imports,
+                by_file_name,
+                symbols_by_file,
+                resolved_imports_by_file,
             )
             if exact is not None:
                 edge_updates.append((int(edge["id"]), exact.id, EXACT_IMPORT))
                 stats.exact_import += 1
+                continue
+            alias_target, alias_known, alias_external = _resolve_local_alias(
+                caller,
+                parts,
+                bindings_by_file,
+                resolved_imports,
+                by_file_name,
+                symbols_by_file,
+                resolved_imports_by_file,
+            )
+            if alias_target is not None:
+                edge_updates.append((int(edge["id"]), alias_target.id, EXACT_IMPORT))
+                stats.exact_import += 1
+                continue
+            if alias_known:
+                if alias_external:
+                    edge_updates.append((int(edge["id"]), None, EXTERNAL_OR_BUILTIN))
+                    stats.external_or_builtin += 1
+                else:
+                    edge_updates.append((int(edge["id"]), None, UNRESOLVED))
+                    stats.unresolved += 1
+                continue
+            if _classify_external_or_builtin(
+                parts, resolved_imports, str(edge["receiver_chain"] or edge["callee_name"])
+            ):
+                edge_updates.append((int(edge["id"]), None, EXTERNAL_OR_BUILTIN))
+                stats.external_or_builtin += 1
                 continue
             if import_known:
                 edge_updates.append((int(edge["id"]), None, UNRESOLVED))
@@ -1227,6 +1682,7 @@ class Indexer:
                         symbols=extracted.symbols,
                         edges=extracted.edges,
                         imports=extracted.imports,
+                        bindings=extracted.bindings,
                     )
                     del source, extracted
                     batch.append(item)

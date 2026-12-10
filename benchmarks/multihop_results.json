@@ -3,8 +3,8 @@
     "files_read_total": 30,
     "precision": 1.0,
     "recall": 1.0,
-    "tokens_avg": 2565.67,
-    "tokens_total": 15394,
+    "tokens_avg": 1922.67,
+    "tokens_total": 11536,
     "tool_round_trips_avg": 7.0,
     "tool_round_trips_total": 42
   },
@@ -21,24 +21,24 @@
     "edges": 42,
     "files": 48,
     "imports": 36,
-    "index_seconds": 0.075,
+    "index_seconds": 0.063,
     "symbols": 444,
     "traces": 6
   },
-  "elapsed_sec": 0.24,
+  "elapsed_sec": 0.2,
   "environment": {
     "ast_squeeze_version": "0.1.0",
     "platform": "macOS-26.7.3-arm64-arm-64bit",
     "python": "3.12.13"
   },
-  "generated_at": "2026-12-09T13:24:48+00:00",
+  "generated_at": "2026-12-10T13:16:50+00:00",
   "index_result": {
     "abort_reason": null,
     "aborted": false,
-    "available_ram_mb": 8481,
+    "available_ram_mb": 7517,
     "batches_committed": 1,
     "edges_indexed": 42,
-    "elapsed_sec": 0.075,
+    "elapsed_sec": 0.063,
     "errors": [],
     "files_deleted": 0,
     "files_failed": 0,
@@ -49,9 +49,10 @@
     "files_skipped_large": 0,
     "files_unchanged": 0,
     "git_head": null,
-    "repo_root": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-multihop-eia5ou4l/repo",
+    "repo_root": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-multihop-rmrew7mq/repo",
     "resolution_counts": {
       "EXACT_IMPORT": 42,
+      "EXTERNAL_OR_BUILTIN": 0,
       "NAME_FALLBACK": 0,
       "SAME_CLASS_OR_FILE": 0,
       "UNRESOLVED": 0
@@ -59,10 +60,10 @@
     "symbols_indexed": 444
   },
   "memory": {
-    "available_ram_mb_after": 8481,
-    "available_ram_mb_before": 8481,
-    "rss_mb_end": 112.69,
-    "rss_mb_start": 69.64
+    "available_ram_mb_after": 7517,
+    "available_ram_mb_before": 7517,
+    "rss_mb_end": 112.42,
+    "rss_mb_start": 69.73
   },
   "naive_grep_full_file": {
     "files_read_total": 150,
@@ -79,7 +80,7 @@
         "expected": 4,
         "files_read": 4,
         "returned": 4,
-        "tokens": 2298,
+        "tokens": 1732,
         "tool_calls": 6,
         "true_positives": 4,
         "verdict": "CAUTION"
@@ -101,7 +102,7 @@
         "expected": 4,
         "files_read": 4,
         "returned": 4,
-        "tokens": 2298,
+        "tokens": 1732,
         "tool_calls": 6,
         "true_positives": 4,
         "verdict": "CAUTION"
@@ -123,7 +124,7 @@
         "expected": 5,
         "files_read": 5,
         "returned": 5,
-        "tokens": 2571,
+        "tokens": 1928,
         "tool_calls": 7,
         "true_positives": 5,
         "verdict": "CAUTION"
@@ -145,7 +146,7 @@
         "expected": 5,
         "files_read": 5,
         "returned": 5,
-        "tokens": 2571,
+        "tokens": 1928,
         "tool_calls": 7,
         "true_positives": 5,
         "verdict": "CAUTION"
@@ -167,7 +168,7 @@
         "expected": 6,
         "files_read": 6,
         "returned": 6,
-        "tokens": 2828,
+        "tokens": 2108,
         "tool_calls": 8,
         "true_positives": 6,
         "verdict": "CAUTION"
@@ -189,7 +190,7 @@
         "expected": 6,
         "files_read": 6,
         "returned": 6,
-        "tokens": 2828,
+        "tokens": 2108,
         "tool_calls": 8,
         "true_positives": 6,
         "verdict": "CAUTION"
@@ -208,7 +209,7 @@
     }
   ],
   "round_trip_reduction_pct": 76.67,
-  "token_reduction_pct": 61.22,
+  "token_reduction_pct": 70.94,
   "verdicts": [
     "CAUTION"
   ]

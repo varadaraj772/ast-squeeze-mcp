@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -31,10 +32,80 @@ def _resolve_db(path: str | None) -> Path:
 def _cmd_serve(args: argparse.Namespace) -> int:
     db = _resolve_db(args.db)
     os.environ["AST_SQUEEZE_DB"] = str(db)
+    if ensure_gitignore(Path.cwd()):
+        print("Added .ast-squeeze/ to .gitignore", file=sys.stderr)
     from .server import create_server  # imported after env is set
 
     server = create_server(db_path=db)
     server.run("stdio")
+    return 0
+
+
+def ensure_gitignore(repo: Path) -> bool:
+    """Append .ast-squeeze/ to an existing .gitignore unless already covered."""
+    path = repo / ".gitignore"
+    if not path.is_file():
+        return False
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    covered = {
+        ".ast-squeeze",
+        ".ast-squeeze/",
+        "/.ast-squeeze",
+        "/.ast-squeeze/",
+        ".ast-squeeze/*",
+        ".ast-squeeze/**",
+    }
+    if any(line.strip() in covered for line in text.splitlines()):
+        return False
+    if text and not text.endswith("\n"):
+        text += "\n"
+    try:
+        path.write_text(text + ".ast-squeeze/\n", encoding="utf-8")
+    except OSError:
+        return False
+    return True
+
+
+def _skill_source() -> Path | None:
+    candidates = [
+        Path(__file__).resolve().parents[2] / "skills" / "ast-squeeze" / "SKILL.md",
+        Path.cwd() / "skills" / "ast-squeeze" / "SKILL.md",
+    ]
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def _cmd_install_skill(args: argparse.Namespace) -> int:
+    source = _skill_source()
+    if source is None:
+        print("skills/ast-squeeze/SKILL.md not found in this checkout.", file=sys.stderr)
+        return 1
+    base = (
+        Path.home() / ".config" / "opencode" / "skills"
+        if args.global_
+        else Path.cwd() / ".opencode" / "skills"
+    )
+    destination = base / "ast-squeeze" / "SKILL.md"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, destination)
+    command = shutil.which("ast-squeeze-mcp") or "ast-squeeze-mcp"
+    snippet = {
+        "$schema": "https://opencode.ai/config.json",
+        "mcp": {
+            "servers": {
+                "ast-squeeze": {
+                    "type": "local",
+                    "command": [command, "serve"],
+                    "cwd": ".",
+                }
+            }
+        },
+    }
+    print(f"Installed skill: {destination}")
+    print("Add this to your opencode.json or opencode.jsonc:")
+    print(json.dumps(snippet, indent=2))
     return 0
 
 
@@ -144,6 +215,17 @@ def build_parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="Run the MCP stdio server")
     _add_db_option(serve)
     serve.set_defaults(func=_cmd_serve)
+
+    install_skill = sub.add_parser(
+        "install-skill", help="Install the bundled ast-squeeze agent skill"
+    )
+    install_skill.add_argument(
+        "--global",
+        dest="global_",
+        action="store_true",
+        help="Install under ~/.config/opencode/skills instead of ./.opencode/skills",
+    )
+    install_skill.set_defaults(func=_cmd_install_skill)
 
     index = sub.add_parser("index", help="Incrementally index a repository")
     index.add_argument("path", nargs="?", default=".", help="Repository root (default: .)")

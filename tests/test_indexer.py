@@ -273,12 +273,82 @@ def test_v1_schema_migrates_and_forces_reindex(tmp_path: Path):
 
     db = Database(path)
     with db.connect() as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 3
         columns = [row[1] for row in migrated.execute("PRAGMA table_info(edges)")]
         assert "callee_symbol_id" in columns
         assert "resolution_tier" in columns
         assert migrated.execute("SELECT COUNT(*) FROM imports").fetchone()[0] == 0
+        assert migrated.execute("SELECT COUNT(*) FROM local_bindings").fetchone()[0] == 0
         assert migrated.execute("SELECT sha256 FROM files").fetchone()[0] == ""
+
+
+def test_external_builtin_calls_and_barrel_reexports(
+    indexer: Indexer, link_repo: Path, db: Database
+):
+    result = indexer.index_repo(link_repo)
+    assert result.resolution_counts["EXTERNAL_OR_BUILTIN"] >= 6
+    assert result.resolution_counts["EXACT_IMPORT"] >= 6
+    assert result.resolution_counts["UNRESOLVED"] >= 1
+
+    external = db.symbol_index_for_name("use_external")[0]
+    rows = db.callee_rows_by_caller_ids([int(external["id"])], limit=30)
+    assert rows
+    assert all(row["resolution_tier"] == "EXTERNAL_OR_BUILTIN" for row in rows)
+    assert all(row["callee_symbol_id"] is None for row in rows)
+
+    barrel = db.symbol_index_for_name("use_barrel")[0]
+    rows = db.callee_rows_by_caller_ids([int(barrel["id"])], limit=10)
+    assert len(rows) == 1
+    assert rows[0]["resolution_tier"] == "EXACT_IMPORT"
+    assert str(rows[0]["resolved_file_path"]).endswith("pkg/barrel/impl.py")
+    assert rows[0]["resolved_qualified_name"] == "reexported"
+
+    ts_barrel = db.symbol_index_for_name("use_ts_barrel")[0]
+    rows = db.callee_rows_by_caller_ids([int(ts_barrel["id"])], limit=10)
+    assert len(rows) == 1
+    assert rows[0]["resolution_tier"] == "EXACT_IMPORT"
+    assert str(rows[0]["resolved_file_path"]).endswith("web/math.ts")
+    assert rows[0]["resolved_qualified_name"] == "multiply"
+
+    with db.connect() as conn:
+        exports = conn.execute(
+            "SELECT COUNT(*) FROM imports WHERE import_type IN ('ts_export', 'ts_export_star')"
+        ).fetchone()[0]
+    assert exports == 1
+
+
+def test_local_alias_bindings_resolve_exact_import(indexer: Indexer, link_repo: Path, db: Database):
+    indexer.index_repo(link_repo)
+
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT alias, expression, scope FROM local_bindings ORDER BY alias"
+        ).fetchall()
+    aliases = {str(row["alias"]) for row in rows}
+    assert {"module_alias", "symbol_alias", "local_check"} <= aliases
+
+    for caller_name in ("call_module_alias", "call_symbol_alias"):
+        caller = db.symbol_index_for_name(caller_name)[0]
+        edges = db.callee_rows_by_caller_ids([int(caller["id"])], limit=10)
+        assert len(edges) == 1
+        assert edges[0]["resolution_tier"] == "EXACT_IMPORT"
+        assert str(edges[0]["resolved_file_path"]).endswith("pkg/auth.py")
+        assert edges[0]["resolved_qualified_name"] == "validate"
+
+    nested = db.symbol_index_for_name("outer_alias.inner")[0]
+    edges = db.callee_rows_by_caller_ids([int(nested["id"])], limit=10)
+    assert len(edges) == 1
+    assert edges[0]["resolution_tier"] == "EXACT_IMPORT"
+    assert str(edges[0]["resolved_file_path"]).endswith("pkg/auth.py")
+
+
+def test_pytest_fixture_calls_are_external(indexer: Indexer, link_repo: Path, db: Database):
+    indexer.index_repo(link_repo)
+    caller = db.symbol_index_for_name("use_fixtures")[0]
+    edges = db.callee_rows_by_caller_ids([int(caller["id"])], limit=30)
+    assert len(edges) >= 7
+    assert all(edge["resolution_tier"] == "EXTERNAL_OR_BUILTIN" for edge in edges)
+    assert all(edge["callee_symbol_id"] is None for edge in edges)
 
 
 def test_empty_search_query_returns_no_rows(indexed, db: Database):

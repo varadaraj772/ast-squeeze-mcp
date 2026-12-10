@@ -348,6 +348,63 @@ def test_hybrid_search_rrf_with_mock_vectors(monkeypatch, server, repo: Path):
     assert "1024 MiB" in (fallback["fallback_reason"] or "")
 
 
+def test_auto_sync_end_to_end_barrel_and_delete(server, link_repo: Path):
+    call_tool(server, "index_repo", {"repo_path": str(link_repo)})
+    impl = link_repo / "pkg" / "barrel" / "impl.py"
+    consumer = link_repo / "pkg" / "barrel_consumer.py"
+
+    impl.write_text(
+        "def reexported(value, extra=0):\n    return value + extra\n",
+        encoding="utf-8",
+    )
+    signature = call_tool(server, "search_symbols", {"query": "reexported", "auto_sync": True})
+    assert signature["count"] == 1
+    assert "extra=0" in signature["results"][0]["signature"]
+    assert signature["auto_synced"] is True
+    assert signature["stale"] is False
+    assert 0 <= signature["sync_ms"] < 10.0
+
+    consumer.write_text(
+        "from pkg.barrel import reexported as rr, reexported\n\n\n"
+        "def use_barrel(value):\n"
+        "    return rr(value)\n\n\n"
+        "def use_barrel_again(value):\n"
+        "    return reexported(value)\n",
+        encoding="utf-8",
+    )
+    added = call_tool(
+        server,
+        "analyze_blast_radius",
+        {"symbol_name": "reexported", "max_depth": 2, "auto_sync": True},
+    )
+    assert added["stale"] is False
+    assert added["auto_synced"] is True
+    assert added["found"] is True
+    assert added["total_affected"] == 2
+    callers = {node["qualified_name"] for level in added["levels"] for node in level["symbols"]}
+    assert callers == {"use_barrel", "use_barrel_again"}
+    assert all(
+        node["resolution_tier"] == "EXACT_IMPORT"
+        for level in added["levels"]
+        for node in level["symbols"]
+    )
+
+    callers_result = call_tool(
+        server,
+        "find_callers",
+        {"symbol_name": "reexported", "auto_sync": True},
+    )
+    assert callers_result["count"] == 2
+    assert all(caller["resolution_tier"] == "EXACT_IMPORT" for caller in callers_result["callers"])
+
+    impl.unlink()
+    deleted = call_tool(server, "search_symbols", {"query": "reexported", "auto_sync": True})
+    assert deleted["count"] == 0
+    assert deleted["auto_synced"] is True
+    assert deleted["stale"] is False
+    assert 0 <= deleted["sync_ms"] < 10.0
+
+
 def test_rrf_fusion_math():
     fused = rrf_fuse([1, 2, 3], [3, 1], k=60)
     scores = dict(fused)

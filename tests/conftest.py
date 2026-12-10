@@ -173,6 +173,75 @@ def use_billing(value):
     (root / "pkg" / "orphan.py").write_text(
         "def orphan_marker():\n    return 9\n", encoding="utf-8"
     )
+    (root / "pkg" / "barrel").mkdir()
+    (root / "pkg" / "barrel" / "__init__.py").write_text(
+        "from .impl import reexported\n", encoding="utf-8"
+    )
+    (root / "pkg" / "barrel" / "impl.py").write_text(
+        "def reexported(value):\n    return value\n", encoding="utf-8"
+    )
+    (root / "pkg" / "barrel_consumer.py").write_text(
+        "from pkg.barrel import reexported as rr\n\n\n"
+        "def use_barrel(value):\n"
+        "    return rr(value)\n",
+        encoding="utf-8",
+    )
+    (root / "pkg" / "aliases.py").write_text(
+        """import pkg.auth as auth
+from pkg.auth import validate as imported_validate
+
+
+module_alias = auth.validate
+symbol_alias = imported_validate
+
+
+def call_module_alias(value):
+    return module_alias(value)
+
+
+def call_symbol_alias(value):
+    return symbol_alias(value)
+
+
+def outer_alias():
+    local_check = auth.validate
+
+    def inner(value):
+        return local_check(value)
+
+    return inner
+""",
+        encoding="utf-8",
+    )
+    (root / "pkg" / "pytest_fixtures.py").write_text(
+        """def use_fixtures(monkeypatch, tmp_path, capsys):
+    monkeypatch.delenv("X", raising=False)
+    monkeypatch.setenv("X", "1")
+    monkeypatch.setattr("obj", "a", 1)
+    monkeypatch.delattr("obj", "a")
+    monkeypatch.undo()
+    capsys.readouterr()
+    return tmp_path.exists()
+""",
+        encoding="utf-8",
+    )
+    (root / "pkg" / "external.py").write_text(
+        """import json
+import logging
+from pathlib import Path
+
+import psutil
+
+
+logger = logging.getLogger(__name__)
+
+
+def use_external(value):
+    logger.info("value")
+    return len(value) + json.loads(value) + psutil.cpu_count() + Path(value).exists()
+""",
+        encoding="utf-8",
+    )
     (root / "pkg" / "loose.py").write_text(
         "def loose():\n    return orphan_marker()\n", encoding="utf-8"
     )
@@ -214,6 +283,15 @@ def call_local():
     (root / "web" / "namespace.ts").write_text(
         "import * as math from './math';\n"
         "export function use_namespace(n: number) { return math.multiply(n, 3); }\n",
+        encoding="utf-8",
+    )
+    (root / "web" / "barrel").mkdir()
+    (root / "web" / "barrel" / "index.ts").write_text(
+        "export { multiply as exportedMultiply } from '../math';\n", encoding="utf-8"
+    )
+    (root / "web" / "ts_barrel_user.ts").write_text(
+        "import { exportedMultiply } from './barrel';\n"
+        "export function use_ts_barrel(n: number) { return exportedMultiply(n, 2); }\n",
         encoding="utf-8",
     )
     return root

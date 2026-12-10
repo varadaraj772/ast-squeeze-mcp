@@ -24,13 +24,20 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_DB_PATH = Path(".ast-squeeze") / "index.db"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SAME_CLASS_OR_FILE = "SAME_CLASS_OR_FILE"
 EXACT_IMPORT = "EXACT_IMPORT"
 NAME_FALLBACK = "NAME_FALLBACK"
+EXTERNAL_OR_BUILTIN = "EXTERNAL_OR_BUILTIN"
 UNRESOLVED = "UNRESOLVED"
-RESOLUTION_TIERS = (SAME_CLASS_OR_FILE, EXACT_IMPORT, NAME_FALLBACK, UNRESOLVED)
+RESOLUTION_TIERS = (
+    SAME_CLASS_OR_FILE,
+    EXACT_IMPORT,
+    NAME_FALLBACK,
+    EXTERNAL_OR_BUILTIN,
+    UNRESOLVED,
+)
 
 _SAFE_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
@@ -75,6 +82,14 @@ class ImportRecord:
 
 
 @dataclass(slots=True)
+class LocalBindingRecord:
+    alias: str
+    expression: str
+    scope: str
+    line_number: int = 0
+
+
+@dataclass(slots=True)
 class FileIndex:
     """Everything extracted from exactly one source file."""
 
@@ -86,6 +101,7 @@ class FileIndex:
     symbols: list[SymbolRecord] = field(default_factory=list)
     edges: list[EdgeRecord] = field(default_factory=list)
     imports: list[ImportRecord] = field(default_factory=list)
+    bindings: list[LocalBindingRecord] = field(default_factory=list)
 
 
 def utc_now() -> str:
@@ -157,6 +173,10 @@ class Database:
             return
         if version == 1:
             self._migrate_v1_to_v2(conn)
+            self._migrate_v2_to_v3(conn)
+            return
+        if version == 2:
+            self._migrate_v2_to_v3(conn)
             return
         if version != 0:
             raise RuntimeError(
@@ -241,6 +261,18 @@ class Database:
                     PRIMARY KEY (symbol_id, model)
                 );
 
+                CREATE TABLE IF NOT EXISTS local_bindings (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    file_path   TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+                    alias       TEXT NOT NULL,
+                    expression  TEXT NOT NULL,
+                    scope       TEXT NOT NULL DEFAULT '',
+                    line_number INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_bindings_file_scope
+                    ON local_bindings(file_path, scope);
+
                 CREATE TABLE IF NOT EXISTS compressions (
                     id                INTEGER PRIMARY KEY AUTOINCREMENT,
                     tool_name         TEXT NOT NULL,
@@ -298,7 +330,7 @@ class Database:
                     );
                 END;
 
-                PRAGMA user_version = 2;
+                PRAGMA user_version = 3;
                 """
                 )
             except sqlite3.OperationalError as exc:
@@ -403,6 +435,26 @@ class Database:
             # pass reparse every file instead of skipping it as unchanged.
             conn.execute("UPDATE files SET sha256 = ''")
 
+    def _migrate_v2_to_v3(self, conn: sqlite3.Connection) -> None:
+        """Add local alias bindings and force a re-index to populate them."""
+        with conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS local_bindings (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    file_path   TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+                    alias       TEXT NOT NULL,
+                    expression  TEXT NOT NULL,
+                    scope       TEXT NOT NULL DEFAULT '',
+                    line_number INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_bindings_file_scope
+                    ON local_bindings(file_path, scope);
+                PRAGMA user_version = 3;
+                """
+            )
+            conn.execute("UPDATE files SET sha256 = ''")
+
     # ------------------------------------------------------------- indexing
     def apply_batch(
         self,
@@ -498,6 +550,23 @@ class Database:
                                 imp.line_number,
                             )
                             for imp in item.imports
+                        ],
+                    )
+
+                if item.bindings:
+                    conn.executemany(
+                        "INSERT INTO local_bindings("
+                        "file_path, alias, expression, scope, line_number"
+                        ") VALUES (?, ?, ?, ?, ?)",
+                        [
+                            (
+                                item.path,
+                                binding.alias,
+                                binding.expression,
+                                binding.scope,
+                                binding.line_number,
+                            )
+                            for binding in item.bindings
                         ],
                     )
 
@@ -673,6 +742,18 @@ class Database:
             rows = conn.execute(
                 "SELECT id, file_path, module, imported_name, alias, import_type, line_number "
                 "FROM imports WHERE file_path = ? OR file_path LIKE ? ESCAPE '\\' "
+                "ORDER BY file_path, line_number, id",
+                (resolved, prefix + "%"),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def bindings_for_root(self, root: str) -> list[dict[str, Any]]:
+        resolved = str(Path(root).resolve())
+        prefix = _escape_like(resolved) + os.sep
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, file_path, alias, expression, scope, line_number "
+                "FROM local_bindings WHERE file_path = ? OR file_path LIKE ? ESCAPE '\\' "
                 "ORDER BY file_path, line_number, id",
                 (resolved, prefix + "%"),
             ).fetchall()

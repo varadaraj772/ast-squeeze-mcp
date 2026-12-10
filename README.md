@@ -5,7 +5,8 @@ An MCP server that indexes a codebase into a SQLite/FTS5 symbol graph, resolves 
 The problem: code agents usually retrieve context by reading whole files or grepping for text. That burns tokens, loses structure, and scales badly. `ast-squeeze-mcp` extracts definitions and import-aware call edges once, updates them incrementally by content hash, and answers structural queries with bounded slices.
 
 - Incremental Tree-sitter indexer for Python, TypeScript/TSX, and JavaScript.
-- Import-aware linker with `SAME_CLASS_OR_FILE`, `EXACT_IMPORT`, and `NAME_FALLBACK` tiers.
+- Import-aware linker with `SAME_CLASS_OR_FILE`, `EXACT_IMPORT`, `NAME_FALLBACK`, `EXTERNAL_OR_BUILTIN`, and `UNRESOLVED` tiers.
+- Barrel re-export resolution for Python `__init__.py` and TypeScript `index.ts`.
 - SQLite FTS5 search over names, signatures, and docstrings.
 - Optional local hybrid search: FTS5 BM25 fused with `fastembed` vectors via RRF.
 - Call graph queries: callers, callees, and reverse-BFS blast radius with verdicts.
@@ -74,6 +75,12 @@ ast-squeeze-mcp stats
 # Run the stdio MCP server
 ast-squeeze-mcp serve
 
+# Install the bundled agent skill into ./.opencode/skills
+ast-squeeze-mcp install-skill
+
+# Install it globally under ~/.config/opencode/skills
+ast-squeeze-mcp install-skill --global
+
 # Re-index everything, ignoring hashes
 ast-squeeze-mcp index . --force
 
@@ -131,9 +138,14 @@ Default database path: `./.ast-squeeze/index.db`, overridable with `--db` or `AS
 
 ### Agent skill installation
 
-The bundled skill teaches the `search_symbols` → `analyze_blast_radius` → `get_symbol_body` → `run_compact_cmd` workflow.
+The bundled skill teaches the `search_symbols` → `analyze_blast_radius` → `get_symbol_body` → `run_compact_cmd` workflow. The installer copies the skill and prints an exact `opencode.json` snippet:
 
-**OpenCode** discovers `.opencode/skills/<id>/SKILL.md` automatically, or you can register the bundled directory:
+```bash
+ast-squeeze-mcp install-skill
+ast-squeeze-mcp install-skill --global
+```
+
+**OpenCode** discovers `.opencode/skills/<id>/SKILL.md` automatically, or you can register the bundled source directory:
 
 ```bash
 mkdir -p .opencode/skills
@@ -153,6 +165,8 @@ cp -R skills/ast-squeeze .opencode/skills/
 mkdir -p .claude/skills
 cp -R skills/ast-squeeze .claude/skills/
 ```
+
+`ast-squeeze-mcp serve` also appends `.ast-squeeze/` to an existing `.gitignore` when needed. It never runs a git command for this.
 
 ---
 
@@ -188,16 +202,20 @@ Notes:
 Import tables are extracted per file from Python and TypeScript/JavaScript syntax:
 
 - Python: `import x`, `import x as a`, `from pkg.mod import fn`, `from pkg.mod import fn as alias`, relative `from .mod import ...`, wildcard imports.
-- TypeScript/JavaScript: named imports with aliases, namespace imports, default imports, relative module paths, and index files.
+- TypeScript/JavaScript: named imports with aliases, namespace imports, default imports, relative module paths, index files, and `export { fn } from './mod'` re-exports.
+- Barrel files: Python `__init__.py` and TypeScript `index.ts` re-exports are followed recursively to the concrete symbol.
+- Simple local aliases such as `local_alias = imported_mod.sym` or `local_alias = imported_sym` resolve through the import table to `EXACT_IMPORT`.
+- Common pytest fixtures such as `monkeypatch.*`, `tmp_path.*`, and `capsys.*` are classified as external.
 
 The post-index linker resolves edges in strict precedence:
 
 | Tier | Meaning | Confidence |
 | --- | --- | --- |
 | `SAME_CLASS_OR_FILE` | Target lives in the same class, or same module with a bare/local call. | Highest |
-| `EXACT_IMPORT` | Target resolved through the file's import or alias table to a concrete module symbol. | High |
+| `EXACT_IMPORT` | Target resolved through imports, aliases, or barrel re-exports to a concrete module symbol. | High |
 | `NAME_FALLBACK` | No import matched; a name match was chosen. | Lower; inspect before editing |
-| `UNRESOLVED` | No target was linked. If an import alias matched but its symbol was missing, no cross-module fallback is attempted. | None |
+| `EXTERNAL_OR_BUILTIN` | Python builtin or stdlib name, third-party import, `logger.*`, `console.*`, or a common receiver method such as `dict.get` or `list.append`. | Not internal |
+| `UNRESOLVED` | A plausible internal target could not be linked, for example dynamic dispatch or a missing barrel export. | None |
 
 `index_repo` stores per-tier counts. `find_callers`, `find_callees`, and blast radius expose `resolution_tier` on every edge or node.
 
@@ -272,7 +290,7 @@ search_symbols(query="where invoice totals are recomputed", mode="hybrid")
 - Changed file → delete its old file row (cascades symbols, edges, imports, embeddings), insert fresh rows.
 - Deleted file → remove its row; `ON DELETE CASCADE` plus FTS delete triggers purge search entries.
 - `force=True` reparses everything.
-- Schema v1 databases migrate to v2 in place and force a re-index for import/link data.
+- Schema v1 and v2 databases migrate to v3 in place and force a re-index for import, binding, and link data.
 - A SHA-256 and size match is authoritative; mtime alone is never trusted for content changes.
 
 ### Ignored paths
@@ -356,7 +374,7 @@ ast-squeeze-mcp bench --multihop
 .venv/bin/python benchmarks/run_bench.py --items 500 --offline
 ```
 
-Run on 2026-12-09, Python 3.12.13, macOS arm64. Index: 542 symbols, 3,912 edges, 0.36 s.
+Run on 2026-12-10, Python 3.12.13, macOS arm64. Index: 542 symbols, 3,912 edges, 0.34 s.
 
 | Metric | Naive grep (full file) | ast-squeeze (symbol slice) |
 | --- | ---: | ---: |
@@ -378,16 +396,16 @@ Results: `benchmarks/results.json`.
 ast-squeeze-mcp bench --multihop
 ```
 
-Run on 2026-12-09, Python 3.12.13, macOS arm64. Corpus: 48 files, 444 symbols, 42 edges, 36 imports.
+Run on 2026-12-10, Python 3.12.13, macOS arm64. Corpus: 48 files, 444 symbols, 42 edges, 36 imports. All 42 call edges resolved as `EXACT_IMPORT`; external, fallback, and unresolved counts are 0.
 
 | Metric | Naive grep + full files | ast-squeeze MCP |
 | --- | ---: | ---: |
 | Precision | 0.2000 | **1.0000** |
 | Recall | 1.0000 | **1.0000** |
 | Tool round-trips / trace | 30.00 | **7.00** |
-| Tokens / trace | 6,616.0 | **2,565.7** |
-| Total tokens | 39,696 | **15,394** |
-| Token reduction |  | **61.22%** |
+| Tokens / trace | 6,616.0 | **1,922.7** |
+| Total tokens | 39,696 | **11,536** |
+| Token reduction |  | **70.94%** |
 | Round-trip reduction |  | **76.67%** |
 
 Results: `benchmarks/multihop_results.json`.
@@ -397,13 +415,13 @@ Results: `benchmarks/multihop_results.json`.
 ```text
 $ ast-squeeze-mcp index .
 Index OK: .../ast-squeeze-mcp
-  scanned=15 indexed=15 unchanged=0 deleted=0
-  symbols=289 edges=2416 batches=1
+  scanned=16 indexed=16 unchanged=0 deleted=0
+  symbols=313 edges=2655 batches=1
   skipped: large=0 binary=0 empty=0 failed=0
-  elapsed=0.08s available_ram=8567 MiB
-  git_head=5d55e64
-  tiers: EXACT_IMPORT=45, NAME_FALLBACK=153, SAME_CLASS_OR_FILE=324, UNRESOLVED=1894
-Indexed corpus: 15 files, 289 symbols, 2416 edges, 0.7 MiB on disk.
+  elapsed=0.10s available_ram=7996 MiB
+  git_head=dd51f2d
+  tiers: EXACT_IMPORT=145, EXTERNAL_OR_BUILTIN=2005, NAME_FALLBACK=147, SAME_CLASS_OR_FILE=354, UNRESOLVED=4
+Indexed corpus: 16 files, 313 symbols, 2655 edges, 0.9 MiB on disk.
 ```
 
 `ast-squeeze-mcp stats` reports the same counts plus FTS rows, imports, resolution tiers, language breakdown, and compression savings.
@@ -417,14 +435,19 @@ Indexed corpus: 15 files, 289 symbols, 2416 edges, 0.7 MiB on disk.
 .venv/bin/pytest -v
 ```
 
-51 tests cover:
+61 tests cover:
 
 - Python/TypeScript/JavaScript extraction, qualified names, signatures, docstrings.
 - Import tables and exact alias resolution (`from a import validate as v`), relative imports, TS named/namespace imports.
+- Python and TypeScript barrel re-exports to `EXACT_IMPORT`.
+- External and builtin classification for stdlib, third-party imports, `logger.*`, common receiver methods, and pytest fixtures.
+- Local alias bindings from imported symbols and module attributes.
 - Resolution tier precedence and rejection of cross-module collisions.
 - Incremental skip, forced reindex, modified-file replacement, deleted-file purge, empty-file purge.
-- Schema v1 to v2 migration and forced re-index.
+- Schema v1 and v2 to v3 migration and forced re-index.
 - Multi-root deletion scoping and row-capped batch flushing.
+- End-to-end auto-sync for signature edits, barrel-added calls, and deletions.
+- CLI skill installer and `.gitignore` protection without git commands.
 - Mid-run RAM abort with partial-batch commit, plus SQLite PRAGMA bounds.
 - FTS partial-token matching, kind filters, empty queries.
 - `SAFE` / `CAUTION` / `UNSAFE` / `NOT_FOUND` blast verdicts.
