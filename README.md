@@ -5,7 +5,7 @@ An MCP server that indexes a codebase into a SQLite/FTS5 symbol graph, resolves 
 The problem: code agents usually retrieve context by reading whole files or grepping for text. That burns tokens, loses structure, and scales badly. `ast-squeeze-mcp` extracts definitions and import-aware call edges once, updates them incrementally by content hash, and answers structural queries with bounded slices.
 
 - Incremental Tree-sitter indexer for Python, TypeScript/TSX, and JavaScript.
-- Import-aware linker with `SAME_CLASS_OR_FILE`, `EXACT_IMPORT`, `NAME_FALLBACK`, `EXTERNAL_OR_BUILTIN`, and `UNRESOLVED` tiers.
+- Import-aware linker with `SAME_CLASS_OR_FILE`, `EXACT_IMPORT`, `NAME_FALLBACK`, `DYNAMIC_CALLBACK`, `DYNAMIC_ATTRIBUTE`, `EXTERNAL_OR_BUILTIN`, and `UNRESOLVED` tiers.
 - Barrel re-export resolution for Python `__init__.py` and TypeScript `index.ts`.
 - SQLite FTS5 search over names, signatures, and docstrings.
 - Optional local hybrid search: FTS5 BM25 fused with `fastembed` vectors via RRF.
@@ -71,6 +71,15 @@ ast-squeeze-mcp index .
 
 # Inspect counts, disk size, resolution tiers, and token savings
 ast-squeeze-mcp stats
+
+# Check schema, FTS5, RAM, optional features, and the skill
+ast-squeeze-mcp doctor
+
+# List unresolved or dynamic edges with source lines
+ast-squeeze-mcp unresolved --include-dynamic
+
+# Explain one edge and its import or binding evidence
+ast-squeeze-mcp explain-edge 12345
 
 # Run the stdio MCP server
 ast-squeeze-mcp serve
@@ -138,7 +147,7 @@ Default database path: `./.ast-squeeze/index.db`, overridable with `--db` or `AS
 
 ### Agent skill installation
 
-The bundled skill teaches the `search_symbols` → `analyze_blast_radius` → `get_symbol_body` → `run_compact_cmd` workflow. The installer copies the skill and prints an exact `opencode.json` snippet:
+The bundled skill teaches the `search_symbols` → `analyze_blast_radius` → `get_symbol_body` → `run_compact_cmd` workflow. The installer copies the skill and prints an exact `opencode.json` snippet. The skill is also packaged under `share/ast-squeeze-mcp/` for wheel installs:
 
 ```bash
 ast-squeeze-mcp install-skill
@@ -214,8 +223,10 @@ The post-index linker resolves edges in strict precedence:
 | `SAME_CLASS_OR_FILE` | Target lives in the same class, or same module with a bare/local call. | Highest |
 | `EXACT_IMPORT` | Target resolved through imports, aliases, or barrel re-exports to a concrete module symbol. | High |
 | `NAME_FALLBACK` | No import matched; a name match was chosen. | Lower; inspect before editing |
+| `DYNAMIC_CALLBACK` | A call through a function parameter such as a callback or injected embedder. | Dynamic |
+| `DYNAMIC_ATTRIBUTE` | A call through `getattr`, argparse dispatch, or another framework-selected attribute. | Dynamic |
 | `EXTERNAL_OR_BUILTIN` | Python builtin or stdlib name, third-party import, `logger.*`, `console.*`, or a common receiver method such as `dict.get` or `list.append`. | Not internal |
-| `UNRESOLVED` | A plausible internal target could not be linked, for example dynamic dispatch or a missing barrel export. | None |
+| `UNRESOLVED` | A plausible internal target could not be linked, for example a missing barrel export. | None |
 
 `index_repo` stores per-tier counts. `find_callers`, `find_callees`, and blast radius expose `resolution_tier` on every edge or node.
 
@@ -224,7 +235,7 @@ The post-index linker resolves edges in strict precedence:
 - When inside a git work tree, indexing records `git rev-parse --short HEAD` under `metadata.git_head:<root>`. The server never runs `git init`.
 - `index_repo` stores `active_root` and `indexed_at:<root>` metadata.
 - `search_symbols`, `find_callers`, `find_callees`, and `analyze_blast_radius` call a fast `os.scandir` mtime/size check before querying. Clean trees typically scan in well under 10 ms.
-- When dirty, only new/modified/deleted files are re-indexed and re-linked. Set `auto_sync=false` to skip the refresh; responses then report `stale=true`.
+- When dirty, only new/modified/deleted files plus their direct importers are re-indexed and re-linked. Set `auto_sync=false` to skip the refresh; responses then report `stale=true`.
 
 ### Verdicts
 
@@ -416,12 +427,12 @@ Results: `benchmarks/multihop_results.json`.
 $ ast-squeeze-mcp index .
 Index OK: .../ast-squeeze-mcp
   scanned=16 indexed=16 unchanged=0 deleted=0
-  symbols=313 edges=2655 batches=1
+  symbols=323 edges=2845 batches=1
   skipped: large=0 binary=0 empty=0 failed=0
-  elapsed=0.10s available_ram=7996 MiB
-  git_head=dd51f2d
-  tiers: EXACT_IMPORT=145, EXTERNAL_OR_BUILTIN=2005, NAME_FALLBACK=147, SAME_CLASS_OR_FILE=354, UNRESOLVED=4
-Indexed corpus: 16 files, 313 symbols, 2655 edges, 0.9 MiB on disk.
+  elapsed=0.12s available_ram=7589 MiB
+  git_head=eacecda
+  tiers: DYNAMIC_ATTRIBUTE=2, DYNAMIC_CALLBACK=2, EXACT_IMPORT=155, EXTERNAL_OR_BUILTIN=2167, NAME_FALLBACK=150, SAME_CLASS_OR_FILE=369, UNRESOLVED=0
+Indexed corpus: 16 files, 323 symbols, 2845 edges, 1.3 MiB on disk.
 ```
 
 `ast-squeeze-mcp stats` reports the same counts plus FTS rows, imports, resolution tiers, language breakdown, and compression savings.
@@ -435,13 +446,16 @@ Indexed corpus: 16 files, 313 symbols, 2655 edges, 0.9 MiB on disk.
 .venv/bin/pytest -v
 ```
 
-61 tests cover:
+63 tests cover:
 
 - Python/TypeScript/JavaScript extraction, qualified names, signatures, docstrings.
 - Import tables and exact alias resolution (`from a import validate as v`), relative imports, TS named/namespace imports.
 - Python and TypeScript barrel re-exports to `EXACT_IMPORT`.
 - External and builtin classification for stdlib, third-party imports, `logger.*`, common receiver methods, and pytest fixtures.
 - Local alias bindings from imported symbols and module attributes.
+- Dynamic callback and dynamic attribute tiers.
+- CLI `doctor`, `unresolved`, and `explain-edge` diagnostics.
+- Installed-wheel skill data and project or global skill installation.
 - Resolution tier precedence and rejection of cross-module collisions.
 - Incremental skip, forced reindex, modified-file replacement, deleted-file purge, empty-file purge.
 - Schema v1 and v2 to v3 migration and forced re-index.

@@ -36,6 +36,8 @@ import tree_sitter_typescript
 from tree_sitter import Language, Parser, Query, QueryCursor
 
 from .db import (
+    DYNAMIC_ATTRIBUTE,
+    DYNAMIC_CALLBACK,
     EXACT_IMPORT,
     EXTERNAL_OR_BUILTIN,
     NAME_FALLBACK,
@@ -135,8 +137,7 @@ PYTHON_IMPORT_QUERY = """
 """
 
 PYTHON_BINDING_QUERY = """
-(assignment left: (identifier) @bind.alias right: (identifier) @bind.value) @bind
-(assignment left: (identifier) @bind.alias right: (attribute) @bind.value) @bind
+(assignment left: (identifier) @bind.alias right: (_) @bind.value) @bind
 """
 
 SCRIPT_IMPORT_QUERY = """
@@ -185,6 +186,7 @@ COMMON_EXTERNAL_METHODS = frozenset(
         "add_subparsers",
         "append",
         "as_posix",
+        "as_uri",
         "basicConfig",
         "chdir",
         "child_by_field_name",
@@ -873,6 +875,7 @@ class _Sym:
     kind: str
     file_path: str
     enclosing_class: str
+    signature: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -891,6 +894,8 @@ class LinkStats:
     same_class_or_file: int = 0
     exact_import: int = 0
     name_fallback: int = 0
+    dynamic_callback: int = 0
+    dynamic_attribute: int = 0
     external_or_builtin: int = 0
     unresolved: int = 0
 
@@ -900,6 +905,8 @@ class LinkStats:
             self.same_class_or_file
             + self.exact_import
             + self.name_fallback
+            + self.dynamic_callback
+            + self.dynamic_attribute
             + self.external_or_builtin
             + self.unresolved
         )
@@ -909,6 +916,8 @@ class LinkStats:
             SAME_CLASS_OR_FILE: self.same_class_or_file,
             EXACT_IMPORT: self.exact_import,
             NAME_FALLBACK: self.name_fallback,
+            DYNAMIC_CALLBACK: self.dynamic_callback,
+            DYNAMIC_ATTRIBUTE: self.dynamic_attribute,
             EXTERNAL_OR_BUILTIN: self.external_or_builtin,
             UNRESOLVED: self.unresolved,
         }
@@ -1259,6 +1268,54 @@ def _scope_chain(qualified_name: str) -> list[str]:
     return scopes
 
 
+def _signature_param_names(signature: str) -> frozenset[str]:
+    start = signature.find("(")
+    if start < 0:
+        return frozenset()
+    depth = 0
+    end = -1
+    for index in range(start, len(signature)):
+        char = signature[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                end = index
+                break
+    if end < 0:
+        return frozenset()
+    body = signature[start + 1 : end]
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+    for char in body:
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth = max(0, depth - 1)
+        if char == "," and depth == 0:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    parts.append("".join(current))
+    names: set[str] = set()
+    for part in parts:
+        candidate = part.strip().lstrip("*")
+        if not candidate:
+            continue
+        name = re.split(r"[:=]", candidate, maxsplit=1)[0].strip()
+        if re.fullmatch(r"[A-Za-z_]\w*", name):
+            names.add(name)
+    return frozenset(names)
+
+
+DYNAMIC_RECEIVERS = frozenset(
+    {"args", "cls", "config", "context", "ctx", "kwargs", "options", "params", "this"}
+)
+
+
 def _resolve_local_alias(
     caller: _Sym,
     parts: Sequence[str],
@@ -1267,10 +1324,10 @@ def _resolve_local_alias(
     by_file_name: dict[str, dict[str, list[_Sym]]],
     symbols_by_file: dict[str, list[_Sym]],
     resolved_imports_by_file: dict[str, list[_ImportTarget]],
-) -> tuple[_Sym | None, bool, bool]:
-    """Resolve simple local aliases of imported symbols. Returns (sym, known, external)."""
+) -> tuple[_Sym | None, str]:
+    """Resolve simple local aliases. Status is resolved, external, dynamic_*, unresolved, none."""
     if len(parts) != 1:
-        return None, False, False
+        return None, "none"
     file_bindings = bindings.get(caller.file_path, {})
     expression: str | None = None
     for scope in _scope_chain(caller.qualified_name):
@@ -1278,10 +1335,12 @@ def _resolve_local_alias(
         if expression is not None:
             break
     if expression is None:
-        return None, False, False
+        return None, "none"
+    if "(" in expression:
+        return None, "dynamic_attribute" if "getattr(" in expression else "dynamic_callback"
     expression_parts = _chain_parts(expression)
     if not expression_parts:
-        return None, True, False
+        return None, "dynamic_callback"
     target, import_known = _resolve_exact_import(
         caller,
         expression_parts,
@@ -1291,9 +1350,12 @@ def _resolve_local_alias(
         resolved_imports_by_file,
     )
     if target is not None:
-        return target, True, False
-    external = _classify_external_or_builtin(expression_parts, imports, expression)
-    return None, import_known or not external, external
+        return target, "resolved"
+    if _classify_external_or_builtin(expression_parts, imports, expression):
+        return None, "external"
+    if import_known:
+        return None, "unresolved"
+    return None, "dynamic_callback"
 
 
 def _resolve_name_fallback(parts: Sequence[str], by_name: dict[str, list[_Sym]]) -> _Sym | None:
@@ -1315,8 +1377,10 @@ def _resolve_name_fallback(parts: Sequence[str], by_name: dict[str, list[_Sym]])
     return _choose_symbol(candidates, parts)
 
 
-def link_edges(database: Database, root: str | Path) -> LinkStats:
-    """Resolve every edge under ``root`` in strict precedence order."""
+def link_edges(
+    database: Database, root: str | Path, *, focus_paths: set[str] | None = None
+) -> LinkStats:
+    """Resolve edges under ``root``. ``focus_paths`` limits updates for incremental sync."""
     root_path = Path(root).expanduser().resolve()
     files = database.files_for_root(str(root_path))
     symbols = [
@@ -1327,12 +1391,14 @@ def link_edges(database: Database, root: str | Path) -> LinkStats:
             kind=str(row["kind"]),
             file_path=str(row["file_path"]),
             enclosing_class=str(row["enclosing_class"] or ""),
+            signature=str(row["signature"] or ""),
         )
         for row in database.symbols_for_root(str(root_path))
     ]
     imports = database.imports_for_root(str(root_path))
 
     by_id = {symbol.id: symbol for symbol in symbols}
+    params_by_id = {symbol.id: _signature_param_names(symbol.signature) for symbol in symbols}
     by_name: dict[str, list[_Sym]] = defaultdict(list)
     symbols_by_file: dict[str, list[_Sym]] = defaultdict(list)
     by_file_name: dict[str, dict[str, list[_Sym]]] = defaultdict(lambda: defaultdict(list))
@@ -1411,6 +1477,8 @@ def link_edges(database: Database, root: str | Path) -> LinkStats:
     for file_row in files:
         file_path = str(file_row["path"])
         resolved_imports = resolved_imports_by_file.get(file_path, [])
+        if focus_paths is not None and file_path not in focus_paths:
+            continue
         for edge in database.edges_for_file(file_path):
             caller = by_id.get(int(edge["caller_id"]))
             if caller is None:
@@ -1433,7 +1501,11 @@ def link_edges(database: Database, root: str | Path) -> LinkStats:
                 edge_updates.append((int(edge["id"]), exact.id, EXACT_IMPORT))
                 stats.exact_import += 1
                 continue
-            alias_target, alias_known, alias_external = _resolve_local_alias(
+            if len(parts) == 1 and parts[0] in params_by_id.get(caller.id, frozenset()):
+                edge_updates.append((int(edge["id"]), None, DYNAMIC_CALLBACK))
+                stats.dynamic_callback += 1
+                continue
+            alias_target, alias_status = _resolve_local_alias(
                 caller,
                 parts,
                 bindings_by_file,
@@ -1446,13 +1518,21 @@ def link_edges(database: Database, root: str | Path) -> LinkStats:
                 edge_updates.append((int(edge["id"]), alias_target.id, EXACT_IMPORT))
                 stats.exact_import += 1
                 continue
-            if alias_known:
-                if alias_external:
-                    edge_updates.append((int(edge["id"]), None, EXTERNAL_OR_BUILTIN))
-                    stats.external_or_builtin += 1
-                else:
-                    edge_updates.append((int(edge["id"]), None, UNRESOLVED))
-                    stats.unresolved += 1
+            if alias_status == "external":
+                edge_updates.append((int(edge["id"]), None, EXTERNAL_OR_BUILTIN))
+                stats.external_or_builtin += 1
+                continue
+            if alias_status == "dynamic_attribute":
+                edge_updates.append((int(edge["id"]), None, DYNAMIC_ATTRIBUTE))
+                stats.dynamic_attribute += 1
+                continue
+            if alias_status == "dynamic_callback":
+                edge_updates.append((int(edge["id"]), None, DYNAMIC_CALLBACK))
+                stats.dynamic_callback += 1
+                continue
+            if alias_status == "unresolved":
+                edge_updates.append((int(edge["id"]), None, UNRESOLVED))
+                stats.unresolved += 1
                 continue
             if _classify_external_or_builtin(
                 parts, resolved_imports, str(edge["receiver_chain"] or edge["callee_name"])
@@ -1463,6 +1543,10 @@ def link_edges(database: Database, root: str | Path) -> LinkStats:
             if import_known:
                 edge_updates.append((int(edge["id"]), None, UNRESOLVED))
                 stats.unresolved += 1
+                continue
+            if len(parts) > 1 and parts[0] in DYNAMIC_RECEIVERS:
+                edge_updates.append((int(edge["id"]), None, DYNAMIC_ATTRIBUTE))
+                stats.dynamic_attribute += 1
                 continue
             fallback = _resolve_name_fallback(parts, by_name)
             if fallback is not None:
@@ -1724,7 +1808,14 @@ class Indexer:
         if completed and not result.aborted:
             try:
                 check_available_ram(self.limits.min_free_ram_mb)
-                result.resolution_counts = link_edges(self.db, root).as_dict()
+                focus_paths: set[str] | None = None
+                if explicit_scope:
+                    focus_paths = {str(Path(path).resolve()) for path in (selected_paths or [])}
+                    focus_paths.update(str(Path(path).resolve()) for path in (deleted_paths or []))
+                    focus_paths.update(self.db.importer_files(sorted(focus_paths)))
+                result.resolution_counts = link_edges(
+                    self.db, root, focus_paths=focus_paths
+                ).as_dict()
             except MemoryGuardError as exc:
                 result.aborted = True
                 result.abort_reason = str(exc)

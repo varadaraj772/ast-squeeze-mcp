@@ -351,6 +351,39 @@ def test_pytest_fixture_calls_are_external(indexer: Indexer, link_repo: Path, db
     assert all(edge["callee_symbol_id"] is None for edge in edges)
 
 
+def test_dynamic_callback_and_attribute_tiers(tmp_path: Path):
+    repo = tmp_path / "dynamic"
+    repo.mkdir()
+    (repo / "dynamic.py").write_text(
+        """def callback_param(cb):
+    return cb()
+
+
+def dispatch(args):
+    return args.handler()
+
+
+def dynamic_alias(obj):
+    recorder = getattr(obj, "record", None)
+    return recorder()
+""",
+        encoding="utf-8",
+    )
+    db = Database(tmp_path / "dynamic.db")
+    Indexer(db).index_repo(repo)
+
+    for caller_name, callee_name, expected in (
+        ("callback_param", "cb", "DYNAMIC_CALLBACK"),
+        ("dispatch", "args.handler", "DYNAMIC_ATTRIBUTE"),
+        ("dynamic_alias", "recorder", "DYNAMIC_ATTRIBUTE"),
+    ):
+        caller = db.symbol_index_for_name(caller_name)[0]
+        rows = db.callee_rows_by_caller_ids([int(caller["id"])], limit=10)
+        row = next(item for item in rows if item["callee_name"] == callee_name)
+        assert row["resolution_tier"] == expected
+        assert row["callee_symbol_id"] is None
+
+
 def test_empty_search_query_returns_no_rows(indexed, db: Database):
     assert db.search_symbols("") == []
     assert db.search_symbols("   ") == []

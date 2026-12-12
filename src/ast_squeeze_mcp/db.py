@@ -29,12 +29,16 @@ SCHEMA_VERSION = 3
 SAME_CLASS_OR_FILE = "SAME_CLASS_OR_FILE"
 EXACT_IMPORT = "EXACT_IMPORT"
 NAME_FALLBACK = "NAME_FALLBACK"
+DYNAMIC_CALLBACK = "DYNAMIC_CALLBACK"
+DYNAMIC_ATTRIBUTE = "DYNAMIC_ATTRIBUTE"
 EXTERNAL_OR_BUILTIN = "EXTERNAL_OR_BUILTIN"
 UNRESOLVED = "UNRESOLVED"
 RESOLUTION_TIERS = (
     SAME_CLASS_OR_FILE,
     EXACT_IMPORT,
     NAME_FALLBACK,
+    DYNAMIC_CALLBACK,
+    DYNAMIC_ATTRIBUTE,
     EXTERNAL_OR_BUILTIN,
     UNRESOLVED,
 )
@@ -728,7 +732,7 @@ class Database:
         prefix = _escape_like(resolved) + os.sep
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT id, name, qualified_name, kind, file_path, enclosing_class "
+                "SELECT id, name, qualified_name, kind, file_path, enclosing_class, signature "
                 "FROM symbols WHERE file_path = ? OR file_path LIKE ? ESCAPE '\\' "
                 "ORDER BY file_path, start_byte, id",
                 (resolved, prefix + "%"),
@@ -758,6 +762,18 @@ class Database:
                 (resolved, prefix + "%"),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def importer_files(self, target_paths: Sequence[str]) -> list[str]:
+        cleaned = sorted({str(path) for path in target_paths if path})
+        if not cleaned:
+            return []
+        placeholders = ",".join("?" for _ in cleaned)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"SELECT DISTINCT file_path FROM imports WHERE target_path IN ({placeholders})",
+                cleaned,
+            ).fetchall()
+        return [str(row["file_path"]) for row in rows]
 
     def edges_for_file(self, file_path: str) -> list[dict[str, Any]]:
         with self.connect() as conn:

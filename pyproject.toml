@@ -52,6 +52,10 @@ ast-squeeze-mcp = "ast_squeeze_mcp.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.data-files]
+"share/ast-squeeze-mcp/skills/ast-squeeze" = ["skills/ast-squeeze/SKILL.md"]
+"share/ast-squeeze-mcp/docs" = ["docs/architecture.svg", "docs/trace_demo.svg"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"

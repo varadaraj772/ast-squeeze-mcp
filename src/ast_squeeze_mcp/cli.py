@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
+import re
 import shutil
+import sqlite3
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 from .db import DEFAULT_DB_PATH, Database, db_path_from_env
 from .indexer import Indexer, format_index_result
-from .memory import DEFAULT_MAX_FILE_BYTES, ResourceLimits, format_mb
+from .memory import DEFAULT_MAX_FILE_BYTES, ResourceLimits, available_ram_mb, format_mb
 
 
 def _add_db_option(parser: argparse.ArgumentParser) -> None:
@@ -72,6 +76,12 @@ def ensure_gitignore(repo: Path) -> bool:
 def _skill_source() -> Path | None:
     candidates = [
         Path(__file__).resolve().parents[2] / "skills" / "ast-squeeze" / "SKILL.md",
+        Path(sysconfig.get_path("data"))
+        / "share"
+        / "ast-squeeze-mcp"
+        / "skills"
+        / "ast-squeeze"
+        / "SKILL.md",
         Path.cwd() / "skills" / "ast-squeeze" / "SKILL.md",
     ]
     return next((path for path in candidates if path.is_file()), None)
@@ -128,6 +138,170 @@ def _cmd_index(args: argparse.Namespace) -> int:
             f"{stats['edges']} edges, {format_mb(stats['db_size_bytes'] / (1024 * 1024))} on disk."
         )
     return 2 if result.aborted else 0
+
+
+def _readonly_connect(path: Path) -> sqlite3.Connection | None:
+    if not path.is_file():
+        return None
+    conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _source_line(path: str, line_number: int) -> str:
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return "<source unavailable>"
+    if 1 <= line_number <= len(lines):
+        return lines[line_number - 1].strip()
+    return "<line out of range>"
+
+
+def _relative(path: str) -> str:
+    candidate = Path(path)
+    try:
+        return str(candidate.relative_to(Path.cwd()))
+    except ValueError:
+        return str(candidate)
+
+
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    db_path = _resolve_db(args.db)
+    print(f"Database: {db_path}")
+    print(f"Exists:   {db_path.is_file()}")
+    print(f"RAM:      {available_ram_mb()} MiB available")
+    print(f"Fastembed: {importlib.util.find_spec('fastembed') is not None}")
+    skill = _skill_source()
+    print(f"Skill:    {skill if skill is not None else 'not found'}")
+    conn = _readonly_connect(db_path)
+    if conn is None:
+        print("Status:   no index database")
+        return 1
+    try:
+        version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        options = [str(row[0]) for row in conn.execute("PRAGMA compile_options")]
+        fts5 = any("ENABLE_FTS5" in option for option in options)
+        print(f"Schema:   {version}")
+        print(f"FTS5:     {fts5}")
+        tables = [
+            str(row[0])
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        ]
+        print(f"Tables:   {', '.join(tables)}")
+        for table in ("files", "symbols", "edges", "imports", "local_bindings"):
+            if table in tables:
+                count = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                print(f"{table:16} {count}")
+        head = conn.execute("SELECT value FROM metadata WHERE key = 'git_head'").fetchone()
+        print(f"Git HEAD: {head[0] if head else 'not recorded'}")
+    finally:
+        conn.close()
+    return 0 if version >= 3 and fts5 else 1
+
+
+def _cmd_unresolved(args: argparse.Namespace) -> int:
+    db_path = _resolve_db(args.db)
+    conn = _readonly_connect(db_path)
+    if conn is None:
+        print(f"Index database not found: {db_path}", file=sys.stderr)
+        return 1
+    tiers = ["UNRESOLVED", "DYNAMIC_CALLBACK", "DYNAMIC_ATTRIBUTE"]
+    if not args.include_dynamic:
+        tiers = ["UNRESOLVED"]
+    placeholders = ",".join("?" for _ in tiers)
+    try:
+        rows = conn.execute(
+            "SELECT e.id AS edge_id, e.callee_name, e.receiver_chain, e.line_number, "
+            "e.resolution_tier, s.qualified_name AS caller, s.file_path "
+            "FROM edges e JOIN symbols s ON s.id = e.caller_id "
+            f"WHERE e.resolution_tier IN ({placeholders}) "
+            "ORDER BY s.file_path, e.line_number, e.id LIMIT ?",
+            [*tiers, max(1, args.limit)],
+        ).fetchall()
+    finally:
+        conn.close()
+    output = []
+    for row in rows:
+        item = {
+            "edge_id": int(row["edge_id"]),
+            "tier": str(row["resolution_tier"]),
+            "file": _relative(str(row["file_path"])),
+            "line": int(row["line_number"]),
+            "caller": str(row["caller"]),
+            "callee": str(row["callee_name"]),
+            "receiver": str(row["receiver_chain"]),
+            "source": _source_line(str(row["file_path"]), int(row["line_number"])),
+        }
+        output.append(item)
+    if args.json:
+        print(json.dumps(output, indent=2, sort_keys=True))
+        return 0
+    print(f"{len(output)} edge(s)")
+    for item in output:
+        print(
+            f"[{item['edge_id']}] {item['file']}:{item['line']} "
+            f"{item['caller']} -> {item['callee']} ({item['tier']})"
+        )
+        print(f"  source: {item['source']}")
+    return 0
+
+
+def _cmd_explain_edge(args: argparse.Namespace) -> int:
+    db_path = _resolve_db(args.db)
+    conn = _readonly_connect(db_path)
+    if conn is None:
+        print(f"Index database not found: {db_path}", file=sys.stderr)
+        return 1
+    try:
+        row = conn.execute(
+            "SELECT e.*, s.qualified_name AS caller, s.file_path, "
+            "s.enclosing_class AS caller_class, "
+            "t.qualified_name AS target, t.file_path AS target_file "
+            "FROM edges e JOIN symbols s ON s.id = e.caller_id "
+            "LEFT JOIN symbols t ON t.id = e.callee_symbol_id WHERE e.id = ?",
+            (args.edge_id,),
+        ).fetchone()
+        if row is None:
+            print(f"Edge {args.edge_id} not found", file=sys.stderr)
+            return 1
+        first = re.split(r"[.(]", str(row["receiver_chain"]))[0]
+        imports = conn.execute(
+            "SELECT alias, module, imported_name, import_type, target_path "
+            "FROM imports WHERE file_path = ? AND alias = ?",
+            (row["file_path"], first),
+        ).fetchall()
+        bindings = conn.execute(
+            "SELECT alias, expression, scope FROM local_bindings WHERE file_path = ? AND alias = ?",
+            (row["file_path"], first),
+        ).fetchall()
+    finally:
+        conn.close()
+    print(f"Edge:     {row['id']}")
+    print(f"Tier:     {row['resolution_tier']}")
+    print(f"Caller:   {row['caller']} ({row['file_path']}:{row['line_number']})")
+    print(f"Callee:   {row['callee_name']}")
+    print(f"Receiver: {row['receiver_chain']}")
+    print(f"Class:    {row['enclosing_class'] or row['caller_class'] or '<module>'}")
+    if row["target"]:
+        print(f"Target:   {row['target']} ({row['target_file']})")
+    else:
+        print("Target:   none")
+    print(f"Source:   {_source_line(str(row['file_path']), int(row['line_number']))}")
+    for import_row in imports:
+        print(
+            "Import:   "
+            f"{import_row['alias']} <- {import_row['module']} "
+            f"{import_row['imported_name']} ({import_row['import_type']})"
+        )
+    for binding in bindings:
+        print(
+            f"Binding:  {binding['alias']} = {binding['expression']} "
+            f"(scope={binding['scope'] or '<module>'})"
+        )
+    return 0
 
 
 def _cmd_stats(args: argparse.Namespace) -> int:
@@ -246,6 +420,22 @@ def build_parser() -> argparse.ArgumentParser:
     _add_db_option(stats)
     stats.add_argument("--json", action="store_true")
     stats.set_defaults(func=_cmd_stats)
+
+    doctor = sub.add_parser("doctor", help="Check database, FTS5, RAM, and optional features")
+    _add_db_option(doctor)
+    doctor.set_defaults(func=_cmd_doctor)
+
+    unresolved = sub.add_parser("unresolved", help="List unresolved and dynamic call edges")
+    _add_db_option(unresolved)
+    unresolved.add_argument("--include-dynamic", action="store_true")
+    unresolved.add_argument("--limit", type=int, default=200)
+    unresolved.add_argument("--json", action="store_true")
+    unresolved.set_defaults(func=_cmd_unresolved)
+
+    explain = sub.add_parser("explain-edge", help="Explain one call edge")
+    _add_db_option(explain)
+    explain.add_argument("edge_id", type=int)
+    explain.set_defaults(func=_cmd_explain_edge)
 
     bench = sub.add_parser("bench", help="Run the local CodeSearchNetRetrieval benchmark")
     _add_db_option(bench)
