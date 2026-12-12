@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -89,10 +90,7 @@ def test_incremental_skip_and_update(indexer: Indexer, repo: Path, db: Database)
     assert "brand_new_symbol" in _symbol_names(db, "brand_new_symbol")
 
     fourth = indexer.index_repo(repo, force=True)
-    assert (
-        fourth.files_indexed
-        == fourth.files_scanned - fourth.files_skipped_binary - fourth.files_skipped_empty
-    )
+    assert fourth.files_indexed == fourth.files_scanned - fourth.files_skipped_binary
 
 
 def test_deleted_files_are_purged_with_symbols_and_edges(
@@ -125,12 +123,11 @@ def test_file_truncated_to_empty_purges_stale_symbols(indexer: Indexer, repo: Pa
     assert result.files_skipped_empty >= 2  # package __init__.py + core.py
     assert _symbol_names(db, "parse_config") == set()
     with db.connect() as conn:
-        assert (
-            conn.execute(
-                "SELECT COUNT(*) FROM files WHERE path = ?", (str(core.resolve()),)
-            ).fetchone()[0]
-            == 0
-        )
+        row = conn.execute(
+            "SELECT size_bytes FROM files WHERE path = ?", (str(core.resolve()),)
+        ).fetchone()
+    assert row is not None
+    assert row["size_bytes"] == 0
 
 
 def test_deletion_sync_is_scoped_to_the_indexed_root(
@@ -273,12 +270,14 @@ def test_v1_schema_migrates_and_forces_reindex(tmp_path: Path):
 
     db = Database(path)
     with db.connect() as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 4
         columns = [row[1] for row in migrated.execute("PRAGMA table_info(edges)")]
         assert "callee_symbol_id" in columns
         assert "resolution_tier" in columns
         assert migrated.execute("SELECT COUNT(*) FROM imports").fetchone()[0] == 0
         assert migrated.execute("SELECT COUNT(*) FROM local_bindings").fetchone()[0] == 0
+        import_columns = [row[1] for row in migrated.execute("PRAGMA table_info(imports)")]
+        assert "missing_internal" in import_columns
         assert migrated.execute("SELECT sha256 FROM files").fetchone()[0] == ""
 
 
@@ -382,6 +381,113 @@ def dynamic_alias(obj):
         row = next(item for item in rows if item["callee_name"] == callee_name)
         assert row["resolution_tier"] == expected
         assert row["callee_symbol_id"] is None
+
+
+def test_deleted_local_module_stays_internal_unresolved(tmp_path: Path):
+    repo = tmp_path / "deleted_module"
+    repo.mkdir()
+    (repo / "database.py").write_text("def fetch_value(x):\n    return x + 1\n", encoding="utf-8")
+    (repo / "repository.py").write_text(
+        "from database import fetch_value as fv\n\ndef load_record(x):\n    return fv(x)\n",
+        encoding="utf-8",
+    )
+    (repo / "thirdparty.py").write_text(
+        "import external_pkg\n\ndef external_call():\n    return external_pkg.func()\n",
+        encoding="utf-8",
+    )
+    db = Database(tmp_path / "deleted.db")
+    indexer = Indexer(db)
+    indexer.index_repo(repo)
+
+    with db.connect() as conn:
+        edge = conn.execute(
+            "SELECT e.resolution_tier, e.callee_symbol_id FROM edges e "
+            "JOIN symbols c ON c.id = e.caller_id "
+            "WHERE c.name = 'load_record' AND e.callee_name = 'fv'"
+        ).fetchone()
+    assert edge["resolution_tier"] == "EXACT_IMPORT"
+    assert edge["callee_symbol_id"] is not None
+
+    (repo / "database.py").unlink()
+    scan = indexer.fast_changes(repo)
+    result = indexer.index_paths(repo, scan.changed, scan.deleted)
+    assert result.files_deleted == 1
+
+    with db.connect() as conn:
+        edge = conn.execute(
+            "SELECT e.resolution_tier, e.callee_symbol_id FROM edges e "
+            "JOIN symbols c ON c.id = e.caller_id "
+            "WHERE c.name = 'load_record' AND e.callee_name = 'fv'"
+        ).fetchone()
+        deleted_symbols = conn.execute(
+            "SELECT COUNT(*) FROM symbols WHERE file_path LIKE ?",
+            (str((repo / "database.py").resolve()),),
+        ).fetchone()[0]
+        external = conn.execute(
+            "SELECT e.resolution_tier FROM edges e JOIN symbols c ON c.id = e.caller_id "
+            "WHERE c.name = 'external_call' AND e.callee_name = 'external_pkg.func'"
+        ).fetchone()[0]
+        flag = conn.execute(
+            "SELECT missing_internal FROM imports WHERE file_path = ? AND alias = 'fv'",
+            (str((repo / "repository.py").resolve()),),
+        ).fetchone()[0]
+    assert edge["resolution_tier"] == "UNRESOLVED"
+    assert edge["callee_symbol_id"] is None
+    assert deleted_symbols == 0
+    assert external == "EXTERNAL_OR_BUILTIN"
+    assert flag == 1
+
+    # A later full link pass must not lose the missing-internal distinction.
+    indexer.index_repo(repo)
+    with db.connect() as conn:
+        edge = conn.execute(
+            "SELECT e.resolution_tier, e.callee_symbol_id FROM edges e "
+            "JOIN symbols c ON c.id = e.caller_id "
+            "WHERE c.name = 'load_record' AND e.callee_name = 'fv'"
+        ).fetchone()
+    assert edge["resolution_tier"] == "UNRESOLVED"
+    assert edge["callee_symbol_id"] is None
+
+
+def test_empty_file_manifest_and_fast_changes(indexer: Indexer, repo: Path, db: Database):
+    (repo / "binary.py").unlink()
+    empty = repo / "pkg" / "__init__.py"
+    result = indexer.index_repo(repo)
+    assert result.files_skipped_empty == 1
+
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT sha256, size_bytes FROM files WHERE path = ?",
+            (str(empty.resolve()),),
+        ).fetchone()
+    assert row is not None
+    assert row["size_bytes"] == 0
+    assert row["sha256"] == hashlib.sha256(b"").hexdigest()
+
+    scan = indexer.fast_changes(repo)
+    assert scan.is_dirty is False
+    assert str(empty.resolve()) not in scan.new
+
+    second = indexer.index_repo(repo)
+    assert second.files_indexed == 0
+    assert second.files_unchanged >= 4
+
+    empty.write_text("def initialized():\n    return 1\n", encoding="utf-8")
+    changed = indexer.index_repo(repo)
+    assert changed.files_indexed == 1
+    assert "initialized" in _symbol_names(db, "initialized")
+
+    empty.unlink()
+    deleted = indexer.index_repo(repo)
+    assert deleted.files_deleted == 1
+    with db.connect() as conn:
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM files WHERE path = ?",
+                (str(empty.resolve()),),
+            ).fetchone()[0]
+            == 0
+        )
 
 
 def test_empty_search_query_returns_no_rows(indexed, db: Database):

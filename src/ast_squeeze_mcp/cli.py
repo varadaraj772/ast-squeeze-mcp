@@ -199,7 +199,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         print(f"Git HEAD: {head[0] if head else 'not recorded'}")
     finally:
         conn.close()
-    return 0 if version >= 3 and fts5 else 1
+    return 0 if version >= 4 and fts5 else 1
 
 
 def _cmd_unresolved(args: argparse.Namespace) -> int:

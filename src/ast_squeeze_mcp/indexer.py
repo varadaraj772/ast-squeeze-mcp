@@ -833,7 +833,7 @@ def _hash_file(path: Path, max_bytes: int) -> tuple[str | None, int, float, str 
     if stat.st_size > max_bytes:
         return None, stat.st_size, stat.st_mtime, "too_large"
     if stat.st_size == 0:
-        return None, 0, stat.st_mtime, "empty"
+        return hashlib.sha256(b"").hexdigest(), 0, stat.st_mtime, None
 
     digest = hashlib.sha256()
     try:
@@ -887,6 +887,7 @@ class _ImportTarget:
     module: str
     target_path: str | None
     submodule_path: str | None
+    missing_internal: bool = False
 
 
 @dataclass(slots=True)
@@ -1240,6 +1241,8 @@ def _classify_external_or_builtin(
     ]
     if matching:
         imp = max(matching, key=lambda item: item.import_id)
+        if imp.missing_internal:
+            return False
         if imp.target_path is not None or imp.submodule_path is not None:
             return False
         return not imp.module.startswith(".")
@@ -1437,8 +1440,9 @@ def link_edges(
 
     stats = LinkStats()
     edge_updates: list[tuple[int, int | None, str]] = []
-    import_updates: list[tuple[str | None, int]] = []
+    import_updates: list[tuple[str | None, int, int]] = []
     resolved_imports_by_file: dict[str, list[_ImportTarget]] = {}
+    root_prefix = str(root_path) + os.sep
     for file_row in files:
         file_path = str(file_row["path"])
         resolved_imports: list[_ImportTarget] = []
@@ -1446,6 +1450,8 @@ def link_edges(
             module = str(row["module"])
             imported = str(row["imported_name"])
             import_type = str(row["import_type"])
+            previous_target = str(row["target_path"]) if row["target_path"] else ""
+            was_missing = bool(row["missing_internal"])
             target_path: str | None = None
             submodule_path: str | None = None
             if file_row["language"] == "python":
@@ -1460,6 +1466,24 @@ def link_edges(
                     target_path = module_to_path.get(absolute)
             else:
                 target_path = _resolve_script_target(file_path, module, file_set)
+
+            internal_missing = False
+            if (
+                target_path is None
+                and submodule_path is None
+                and (
+                    was_missing
+                    or (
+                        previous_target
+                        and previous_target.startswith(root_prefix)
+                        and previous_target not in file_set
+                    )
+                    or module.startswith(".")
+                    or module.startswith("/")
+                )
+            ):
+                internal_missing = True
+
             resolved_imports.append(
                 _ImportTarget(
                     import_id=int(row["id"]),
@@ -1469,9 +1493,13 @@ def link_edges(
                     module=module,
                     target_path=target_path,
                     submodule_path=submodule_path,
+                    missing_internal=internal_missing,
                 )
             )
-            import_updates.append((target_path or submodule_path, int(row["id"])))
+            stored_target = target_path or submodule_path
+            if stored_target is None and internal_missing:
+                stored_target = previous_target or None
+            import_updates.append((stored_target, 1 if internal_missing else 0, int(row["id"])))
         resolved_imports_by_file[file_path] = resolved_imports
 
     for file_row in files:
@@ -1700,15 +1728,12 @@ class Indexer:
                         result.files_skipped_binary += 1
                         self.db.forget_file(conn, key)
                         continue
-                    if skip_reason == "empty":
-                        result.files_skipped_empty += 1
-                        self.db.forget_file(conn, key)
-                        self.db.mark_seen(conn, key)
-                        continue
                     if skip_reason is not None or sha is None:
                         result.files_failed += 1
                         self._add_error(result, f"{path}: {skip_reason}")
                         continue
+                    if size == 0:
+                        result.files_skipped_empty += 1
 
                     previous = self.db.file_meta(conn, key)
                     if (

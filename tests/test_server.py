@@ -405,6 +405,27 @@ def test_auto_sync_end_to_end_barrel_and_delete(server, link_repo: Path):
     assert 0 <= deleted["sync_ms"] < 10.0
 
 
+def test_empty_file_auto_sync_consistency(server, repo: Path):
+    (repo / "binary.py").unlink()
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+
+    without_sync = call_tool(
+        server,
+        "search_symbols",
+        {"query": "parse_config", "auto_sync": False},
+    )
+    assert without_sync["stale"] is False
+    assert without_sync["auto_synced"] is False
+
+    with_sync = call_tool(
+        server,
+        "search_symbols",
+        {"query": "parse_config", "auto_sync": True},
+    )
+    assert with_sync["stale"] is False
+    assert with_sync["auto_synced"] is False
+
+
 def test_rrf_fusion_math():
     fused = rrf_fuse([1, 2, 3], [3, 1], k=60)
     scores = dict(fused)

@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_DB_PATH = Path(".ast-squeeze") / "index.db"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SAME_CLASS_OR_FILE = "SAME_CLASS_OR_FILE"
 EXACT_IMPORT = "EXACT_IMPORT"
@@ -178,9 +178,14 @@ class Database:
         if version == 1:
             self._migrate_v1_to_v2(conn)
             self._migrate_v2_to_v3(conn)
+            self._migrate_v3_to_v4(conn)
             return
         if version == 2:
             self._migrate_v2_to_v3(conn)
+            self._migrate_v3_to_v4(conn)
+            return
+        if version == 3:
+            self._migrate_v3_to_v4(conn)
             return
         if version != 0:
             raise RuntimeError(
@@ -246,7 +251,8 @@ class Database:
                     alias         TEXT NOT NULL,
                     import_type   TEXT NOT NULL,
                     line_number   INTEGER NOT NULL DEFAULT 0,
-                    target_path   TEXT
+                    target_path   TEXT,
+                    missing_internal INTEGER NOT NULL DEFAULT 0
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_imports_file ON imports(file_path);
@@ -334,7 +340,7 @@ class Database:
                     );
                 END;
 
-                PRAGMA user_version = 3;
+                PRAGMA user_version = 4;
                 """
                 )
             except sqlite3.OperationalError as exc:
@@ -457,6 +463,15 @@ class Database:
                 PRAGMA user_version = 3;
                 """
             )
+            conn.execute("UPDATE files SET sha256 = ''")
+
+    def _migrate_v3_to_v4(self, conn: sqlite3.Connection) -> None:
+        """Add the missing-internal import flag and force a re-index."""
+        with conn:
+            conn.execute(
+                "ALTER TABLE imports ADD COLUMN missing_internal INTEGER NOT NULL DEFAULT 0"
+            )
+            conn.execute("PRAGMA user_version = 4")
             conn.execute("UPDATE files SET sha256 = ''")
 
     # ------------------------------------------------------------- indexing
@@ -744,7 +759,8 @@ class Database:
         prefix = _escape_like(resolved) + os.sep
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT id, file_path, module, imported_name, alias, import_type, line_number "
+                "SELECT id, file_path, module, imported_name, alias, import_type, "
+                "line_number, target_path, missing_internal "
                 "FROM imports WHERE file_path = ? OR file_path LIKE ? ESCAPE '\\' "
                 "ORDER BY file_path, line_number, id",
                 (resolved, prefix + "%"),
@@ -794,13 +810,13 @@ class Database:
                 [(callee_id, tier, edge_id) for edge_id, callee_id, tier in rows],
             )
 
-    def update_import_targets(self, rows: Sequence[tuple[str | None, int]]) -> None:
+    def update_import_targets(self, rows: Sequence[tuple[str | None, int, int]]) -> None:
         if not rows:
             return
         with self.connect(write=True) as conn, conn:
             conn.executemany(
-                "UPDATE imports SET target_path = ? WHERE id = ?",
-                [(target, import_id) for target, import_id in rows],
+                "UPDATE imports SET target_path = ?, missing_internal = ? WHERE id = ?",
+                [(target, missing, import_id) for target, missing, import_id in rows],
             )
 
     def resolution_counts(self, root: str) -> dict[str, int]:

@@ -230,6 +230,8 @@ The post-index linker resolves edges in strict precedence:
 
 `index_repo` stores per-tier counts. `find_callers`, `find_callees`, and blast radius expose `resolution_tier` on every edge or node.
 
+Imports that previously targeted an indexed local module keep a persisted `missing_internal` flag when that module is deleted. The linker classifies those calls as `UNRESOLVED`, while genuinely missing third-party imports remain `EXTERNAL_OR_BUILTIN`.
+
 ### Git provenance and auto-sync
 
 - When inside a git work tree, indexing records `git rev-parse --short HEAD` under `metadata.git_head:<root>`. The server never runs `git init`.
@@ -301,14 +303,14 @@ search_symbols(query="where invoice totals are recomputed", mode="hybrid")
 - Changed file → delete its old file row (cascades symbols, edges, imports, embeddings), insert fresh rows.
 - Deleted file → remove its row; `ON DELETE CASCADE` plus FTS delete triggers purge search entries.
 - `force=True` reparses everything.
-- Schema v1 and v2 databases migrate to v3 in place and force a re-index for import, binding, and link data.
+- Schema v1, v2, and v3 databases migrate to v4 in place and force a re-index for import, binding, missing-internal, and link data.
 - A SHA-256 and size match is authoritative; mtime alone is never trusted for content changes.
 
 ### Ignored paths
 
 `.git`, `.hg`, `.svn`, `node_modules`, `.venv`, `venv`, `env`, `__pycache__`, `dist`, `build`, `.next`, `.nuxt`, `.ast-squeeze`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `coverage`, `target`, `vendor`.
 
-Files are also rejected if they are empty, contain NUL bytes (binary), or exceed `max_file_bytes` (default 2 MiB).
+Empty source files are indexed as manifest-only rows with no symbols, so they stay visible to change detection. Binary and oversized files are rejected.
 
 ![Raw context compared with squeezed context](docs/trace_demo.svg)
 
@@ -427,12 +429,12 @@ Results: `benchmarks/multihop_results.json`.
 $ ast-squeeze-mcp index .
 Index OK: .../ast-squeeze-mcp
   scanned=16 indexed=16 unchanged=0 deleted=0
-  symbols=323 edges=2845 batches=1
+  symbols=327 edges=2916 batches=1
   skipped: large=0 binary=0 empty=0 failed=0
-  elapsed=0.12s available_ram=7589 MiB
-  git_head=eacecda
-  tiers: DYNAMIC_ATTRIBUTE=2, DYNAMIC_CALLBACK=2, EXACT_IMPORT=155, EXTERNAL_OR_BUILTIN=2167, NAME_FALLBACK=150, SAME_CLASS_OR_FILE=369, UNRESOLVED=0
-Indexed corpus: 16 files, 323 symbols, 2845 edges, 1.3 MiB on disk.
+  elapsed=0.16s available_ram=5840 MiB
+  git_head=ff027a0
+  tiers: DYNAMIC_ATTRIBUTE=2, DYNAMIC_CALLBACK=2, EXACT_IMPORT=157, EXTERNAL_OR_BUILTIN=2225, NAME_FALLBACK=157, SAME_CLASS_OR_FILE=373, UNRESOLVED=0
+Indexed corpus: 16 files, 327 symbols, 2916 edges, 1.3 MiB on disk.
 ```
 
 `ast-squeeze-mcp stats` reports the same counts plus FTS rows, imports, resolution tiers, language breakdown, and compression savings.
@@ -446,7 +448,7 @@ Indexed corpus: 16 files, 323 symbols, 2845 edges, 1.3 MiB on disk.
 .venv/bin/pytest -v
 ```
 
-63 tests cover:
+66 tests cover:
 
 - Python/TypeScript/JavaScript extraction, qualified names, signatures, docstrings.
 - Import tables and exact alias resolution (`from a import validate as v`), relative imports, TS named/namespace imports.
@@ -457,8 +459,9 @@ Indexed corpus: 16 files, 323 symbols, 2845 edges, 1.3 MiB on disk.
 - CLI `doctor`, `unresolved`, and `explain-edge` diagnostics.
 - Installed-wheel skill data and project or global skill installation.
 - Resolution tier precedence and rejection of cross-module collisions.
-- Incremental skip, forced reindex, modified-file replacement, deleted-file purge, empty-file purge.
-- Schema v1 and v2 to v3 migration and forced re-index.
+- Incremental skip, forced reindex, modified-file replacement, deleted-file purge, empty-file manifest persistence.
+- Deleted local module imports remain internal `UNRESOLVED`, not third-party external.
+- Schema v1, v2, and v3 to v4 migration and forced re-index.
 - Multi-root deletion scoping and row-capped batch flushing.
 - End-to-end auto-sync for signature edits, barrel-added calls, and deletions.
 - CLI skill installer and `.gitignore` protection without git commands.

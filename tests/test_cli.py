@@ -73,7 +73,7 @@ def test_doctor_unresolved_and_explain_edge(tmp_path: Path, capsys):
     assert cli.main(["doctor", "--db", str(db_path)]) == 0
     doctor = capsys.readouterr().out
     assert "FTS5:     True" in doctor
-    assert "Schema:   3" in doctor
+    assert "Schema:   4" in doctor
 
     assert cli.main(["unresolved", "--db", str(db_path), "--include-dynamic"]) == 0
     unresolved = capsys.readouterr().out
