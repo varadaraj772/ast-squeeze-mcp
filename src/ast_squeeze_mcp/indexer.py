@@ -623,6 +623,54 @@ class ExtractResult:
     truncated: bool = False
 
 
+_IDENTIFIER_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{1,63}")
+_PY_COMMENT_RE = re.compile(r"#[^\n]*")
+_SCRIPT_COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
+_STRING_LITERAL_RE = re.compile(
+    r'"""(?:\\.|[^\\])*?"""|\'\'\'(?:\\.|[^\\])*?\'\'\'|'
+    r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`',
+    re.S,
+)
+MAX_CONTEXT_CHARS = 1_600
+
+
+def _symbol_context(source: bytes, start_byte: int, end_byte: int, language: str) -> str:
+    """Collect bounded comments and string text from a symbol body for FTS.
+
+    Issue and feature requests often mention error text, labels, or notes that
+    live in comments and literals rather than in the symbol name or docstring.
+    Code identifiers are deliberately excluded so symbol search does not start
+    matching every caller of a deleted or renamed symbol.
+    """
+    raw = source[start_byte:end_byte].decode("utf-8", "replace")
+    comment_re = _PY_COMMENT_RE if language == "python" else _SCRIPT_COMMENT_RE
+    prefix = source[max(0, start_byte - 512) : start_byte].decode("utf-8", "replace")
+    leading: list[str] = []
+    tail_start = len(prefix)
+    for match in reversed(list(comment_re.finditer(prefix))):
+        if prefix[match.end() : tail_start].strip():
+            break
+        leading.append(match.group(0))
+        tail_start = match.start()
+    leading.reverse()
+    comments = leading + comment_re.findall(raw)
+    strings = " ".join(_STRING_LITERAL_RE.findall(raw))
+    candidates = comments + _IDENTIFIER_TOKEN_RE.findall(strings)
+    seen: set[str] = set()
+    parts: list[str] = []
+    total = 0
+    for candidate in candidates:
+        cleaned = " ".join(candidate.split())
+        if not cleaned or cleaned in seen:
+            continue
+        seen.add(cleaned)
+        if total + len(cleaned) + 1 > MAX_CONTEXT_CHARS:
+            break
+        parts.append(cleaned)
+        total += len(cleaned) + 1
+    return " ".join(parts)
+
+
 def extract_symbols(
     source: bytes,
     language: str,
@@ -731,7 +779,13 @@ def extract_symbols(
                 end_byte=span.end_byte,
                 signature=signature,
                 docstring=docstring,
-                search_text=build_search_text(name, qualified, signature, docstring),
+                search_text=build_search_text(
+                    name,
+                    qualified,
+                    signature,
+                    docstring,
+                    _symbol_context(source, span.start_byte, span.end_byte, language),
+                ),
                 enclosing_class=enclosing_class,
             )
             records.append(record)

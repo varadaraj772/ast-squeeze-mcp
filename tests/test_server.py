@@ -133,6 +133,38 @@ def test_concise_search_default_and_body_line_limit(server, repo: Path):
     assert body["context_end"] - body["context_start"] + 1 == 1
 
 
+def test_first_query_auto_indexes_workspace(server, repo: Path, monkeypatch):
+    monkeypatch.chdir(repo)
+    first = call_tool(
+        server,
+        "search_symbols",
+        {"query": "parse config", "limit": 5},
+    )
+    assert first["count"] >= 1
+    assert first["stale"] is False
+    assert first["auto_synced"] is True
+    second = call_tool(
+        server,
+        "search_symbols",
+        {"query": "parse config", "limit": 5},
+    )
+    assert second["count"] >= 1
+    assert second["stale"] is False
+    assert second["auto_synced"] is False
+
+
+def test_first_query_without_auto_sync_stays_unindexed(server, repo: Path, monkeypatch):
+    monkeypatch.chdir(repo)
+    result = call_tool(
+        server,
+        "search_symbols",
+        {"query": "parse config", "auto_sync": False},
+    )
+    assert result["stale"] is True
+    assert result["auto_synced"] is False
+    assert result["count"] == 0
+
+
 def test_body_validation_errors(server, repo: Path):
     call_tool(server, "index_repo", {"repo_path": str(repo)})
     message = call_tool_error(server, "get_symbol_body", {})

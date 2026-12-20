@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from ast_squeeze_mcp import __version__
+from ast_squeeze_mcp.cli import AGENT_INSTRUCTIONS
 from ast_squeeze_mcp.compressor import count_tokens
 from ast_squeeze_mcp.memory import (
     available_ram_mb,
@@ -61,7 +62,7 @@ DEFAULT_RUN_TIMEOUT_SEC = 300
 DEFAULT_REPEATS = 1
 DEFAULT_BOOTSTRAP_DRAWS = 4000
 DEFAULT_OUTPUT = Path(__file__).resolve().parent / "agentic_results.json"
-DEFAULT_FREE_MODEL = "opencode-go/subq-savant-1.4-free"
+DEFAULT_FREE_MODEL = "opencode-go/iceman-contributor-free"
 ALL_ARMS = ("baseline", "ast_squeeze_organic", "ast_squeeze_guided")
 DEFAULT_ARMS = "baseline,ast_squeeze_organic"
 
@@ -311,8 +312,9 @@ def build_prompt(task: AgentTask, arm: str) -> str:
         "You are in a repository checkout whose files are named doc_XXXX.py.\n\n"
         f"{instruction}\n\n"
         f"{tool_hint} Do not modify any files. Do not use the web.\n\n"
-        "Return only a JSON object with up to 5 filenames, ordered most relevant first, "
-        'for example: {"files": ["doc_0001.py", "doc_0002.py"]}. '
+        "Return only a JSON object listing all relevant filenames, up to 5, ordered "
+        "most relevant first. Do not stop after the first match when multiple files "
+        'are involved, for example: {"files": ["doc_0001.py", "doc_0002.py"]}. '
         "The files must exist in the workspace.\n"
     )
 
@@ -378,6 +380,9 @@ def _write_workspace(
         skill_dir = repo_dir / ".opencode/skills/ast-squeeze"
         skill_dir.mkdir(parents=True, exist_ok=True)
         (skill_dir / "SKILL.md").write_text(skill_text, encoding="utf-8")
+        (repo_dir / ".opencode/ast-squeeze.md").write_text(
+            AGENT_INSTRUCTIONS, encoding="utf-8"
+        )
 
     config: dict[str, Any] = {
         "$schema": "https://opencode.ai/config.json",
@@ -390,7 +395,7 @@ def _write_workspace(
         ],
     }
     if arm != "baseline":
-        config["instructions"] = [".opencode/skills/ast-squeeze/SKILL.md"]
+        config["instructions"] = [".opencode/ast-squeeze.md"]
     (repo_dir / "opencode.json").write_text(
         json.dumps(config, indent=2) + "\n", encoding="utf-8"
     )
@@ -1083,6 +1088,41 @@ def _opencode_version(opencode_bin: Path) -> str:
     return text.splitlines()[0] if text else "unknown"
 
 
+def _opencode_version_key(opencode_bin: Path) -> tuple[int, int, int]:
+    match = re.search(r"(\d+)\.(\d+)\.(\d+)", _opencode_version(opencode_bin))
+    if not match:
+        return (0, 0, 0)
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+def _resolve_opencode_bin(explicit: str | None) -> Path:
+    if explicit:
+        found = shutil.which(explicit)
+        raw_path = Path(explicit).expanduser()
+        if found:
+            return Path(found).resolve()
+        if raw_path.exists():
+            return raw_path.resolve()
+        raise RuntimeError(f"opencode executable not found: {explicit}")
+
+    candidates: list[Path] = []
+    found = shutil.which("opencode")
+    if found:
+        candidates.append(Path(found).resolve())
+    desktop_root = (
+        Path.home() / "Library/Application Support/ai.opencode.desktop/cli"
+    )
+    if desktop_root.is_dir():
+        for child in desktop_root.iterdir():
+            candidate = child / "opencode-cli"
+            if candidate.is_file():
+                candidates.append(candidate)
+    if not candidates:
+        raise RuntimeError("opencode executable not found")
+    unique = list(dict.fromkeys(candidates))
+    return max(unique, key=lambda path: (_opencode_version_key(path), str(path)))
+
+
 def _package_version() -> str:
     try:
         return __version__
@@ -1121,15 +1161,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     if args.repeats < 1:
         raise RuntimeError("--repeats must be >= 1")
 
-    opencode_candidate = args.opencode_bin or "opencode"
-    opencode_path = shutil.which(opencode_candidate)
-    if not opencode_path:
-        raw_path = Path(opencode_candidate).expanduser()
-        if raw_path.exists():
-            opencode_path = str(raw_path)
-        else:
-            raise RuntimeError(f"opencode executable not found: {opencode_candidate}")
-    opencode_bin = Path(opencode_path).resolve()
+    opencode_bin = _resolve_opencode_bin(args.opencode_bin)
     mcp_bin = Path(args.mcp_bin).expanduser().resolve() if args.mcp_bin else _resolve_mcp_bin()
     skill_text = _resolve_skill_text()
 
@@ -1390,9 +1422,10 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                     "project instructions"
                 ),
                 "skill_installation": (
-                    "Treatment configures the bundled skill under .opencode/skills and "
-                    "loads it through opencode.json instructions; guided arm additionally "
-                    "names the skill in the prompt"
+                    "Treatment installs the skill under .opencode/skills, writes compact "
+                    "routing instructions to .opencode/ast-squeeze.md, and loads that file "
+                    "through opencode.json instructions; guided arm additionally names the "
+                    "skill in the prompt"
                 ),
                 "organic_prompt": build_prompt(
                     AgentTask(
@@ -1510,6 +1543,15 @@ def _print_summary(results: dict[str, Any]) -> None:
     print()
     base = summary["arms"]["baseline"]["overall"]
     treated = summary["arms"][primary]["overall"]
+    if primary not in summary["comparisons"]:
+        print(f"  baseline-only run: {base['runs']} run(s), {base['tasks']} task(s)")
+        print(
+            f"  total tokens: {base['tokens_total']['total']}, "
+            f"tool calls/run: {base['tool_calls_avg']}, "
+            f"elapsed s/run: {base['elapsed_sec_avg']}"
+        )
+        print(f"  results: {results['_output']}")
+        return
     comp = summary["comparisons"][primary]["overall"]
     print(f"  {'metric':<30}{'baseline':>12}{primary:>22}{'delta / CI95':>28}")
     for key in METRIC_KEYS:

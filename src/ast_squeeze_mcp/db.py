@@ -117,13 +117,15 @@ def build_search_text(
     qualified_name: str,
     signature: str = "",
     docstring: str = "",
+    context: str = "",
 ) -> str:
     """Expand identifiers so FTS can match snake_case and camelCase parts.
 
     Example: ``parseHTTPResponse`` -> ``parseHTTPResponse parse HTTP Response``.
+    ``context`` is bounded body/comment text for issue-to-edit matching.
     Output is deterministic and capped to keep row sizes bounded.
     """
-    raw = f"{name} {qualified_name} {signature} {docstring}"
+    raw = f"{name} {qualified_name} {signature} {docstring} {context}"
     parts: list[str] = []
     seen: set[str] = set()
     for token in _SPLIT_RE.split(raw):

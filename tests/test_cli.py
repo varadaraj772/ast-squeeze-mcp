@@ -1,10 +1,107 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from ast_squeeze_mcp import cli
 from ast_squeeze_mcp.db import Database
 from ast_squeeze_mcp.indexer import Indexer
+
+
+def test_install_command_configures_opencode(tmp_path: Path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["install"]) == 0
+    skill = tmp_path / ".opencode" / "skills" / "ast-squeeze" / "SKILL.md"
+    assert skill.is_file()
+    config_path = tmp_path / "opencode.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    assert config["$schema"] == "https://opencode.ai/config.json"
+    server = config["mcp"]["servers"]["ast-squeeze"]
+    assert server["type"] == "local"
+    assert server["command"][-1] == "serve"
+    assert server["cwd"] == "."
+    instructions = tmp_path / ".opencode" / "ast-squeeze.md"
+    assert instructions.is_file()
+    assert ".opencode/ast-squeeze.md" in config["instructions"]
+    assert "ast-squeeze MCP tools" in instructions.read_text(encoding="utf-8")
+    assert {
+        "action": "ast-squeeze_run_compact_cmd",
+        "resource": "*",
+        "effect": "ask",
+    } in config["permissions"]
+    output = capsys.readouterr().out
+    assert "Installed skill:" in output
+    assert "Updated config:" in output
+
+
+def test_install_command_merges_jsonc_and_is_idempotent(tmp_path: Path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(tmp_path)
+    original = """{
+  // keep existing settings
+  "model": "example/model",
+  "instructions": ["docs/*.md"],
+  "permissions": [{"action": "shell", "resource": "*", "effect": "allow"}],
+  "mcp": {
+    "servers": {
+      "other": {"type": "local", "command": ["true"]},
+    },
+  },
+}
+"""
+    config_path = tmp_path / "opencode.jsonc"
+    config_path.write_text(original, encoding="utf-8")
+    assert cli.main(["install"]) == 0
+    backup = tmp_path / "opencode.jsonc.bak"
+    assert backup.read_text(encoding="utf-8") == original
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    assert config["model"] == "example/model"
+    assert "other" in config["mcp"]["servers"]
+    assert "ast-squeeze" in config["mcp"]["servers"]
+    assert "docs/*.md" in config["instructions"]
+    assert config["permissions"][0]["action"] == "shell"
+    assert cli.main(["install"]) == 0
+    again = json.loads(config_path.read_text(encoding="utf-8"))
+    assert again["instructions"].count(".opencode/ast-squeeze.md") == 1
+    assert sum(
+        1
+        for rule in again["permissions"]
+        if rule.get("action") == "ast-squeeze_run_compact_cmd"
+    ) == 1
+
+
+def test_install_command_global_uses_absolute_skill_instruction(
+    tmp_path: Path, monkeypatch, capsys
+):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["install", "--global"]) == 0
+    skill = home / ".config" / "opencode" / "skills" / "ast-squeeze" / "SKILL.md"
+    assert skill.is_file()
+    instructions = home / ".config" / "opencode" / "ast-squeeze.md"
+    assert instructions.is_file()
+    config_path = home / ".config" / "opencode" / "opencode.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    assert str(instructions) in config["instructions"]
+
+
+def test_install_command_rejects_invalid_config(tmp_path: Path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(tmp_path)
+    config_path = tmp_path / "opencode.json"
+    config_path.write_text("{ not json", encoding="utf-8")
+    assert cli.main(["install"]) == 2
+    assert config_path.read_text(encoding="utf-8") == "{ not json"
+    assert "Cannot parse" in capsys.readouterr().err
 
 
 def test_install_skill_into_project(tmp_path: Path, monkeypatch, capsys):

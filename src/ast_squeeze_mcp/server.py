@@ -264,10 +264,49 @@ class SyncState:
 
 
 def _sync_before_query(database: Database, limits: ResourceLimits, auto_sync: bool) -> SyncState:
-    """Fast mtime scan; when dirty, re-index only changed/new/deleted files."""
+    """Fast mtime scan; when dirty, re-index only changed/new/deleted files.
+
+    If the database has never been initialized, initialize it from the current
+    workspace on the first query when ``auto_sync`` is enabled.
+    """
     root = database.active_root()
     if not root:
-        return SyncState()
+        if not auto_sync:
+            return SyncState(
+                stale=True,
+                checked=False,
+                reason="workspace is not indexed; run index_repo or enable auto_sync",
+            )
+        indexer = Indexer(database, limits)
+        workspace = Path.cwd().resolve()
+        with _SYNC_LOCK:
+            try:
+                check_available_ram(limits.min_free_ram_mb)
+                result = indexer.index_repo(str(workspace))
+            except (MemoryGuardError, OSError, ValueError) as exc:
+                return SyncState(stale=True, checked=True, reason=str(exc))
+        elapsed_ms = round(result.elapsed_sec * 1000, 2)
+        if result.aborted:
+            return SyncState(
+                stale=True,
+                checked=True,
+                scan_ms=elapsed_ms,
+                reason=result.abort_reason or "initial index aborted",
+            )
+        if result.files_failed:
+            return SyncState(
+                stale=True,
+                checked=True,
+                scan_ms=elapsed_ms,
+                reason="; ".join(result.errors[:3]) or "initial index had file failures",
+            )
+        return SyncState(
+            checked=True,
+            changed=result.files_indexed,
+            deleted=result.files_deleted,
+            scan_ms=elapsed_ms,
+            reindexed=result.files_indexed > 0 or result.files_deleted > 0,
+        )
     indexer = Indexer(database, limits)
     with _SYNC_LOCK:
         try:
@@ -454,9 +493,10 @@ def create_server(
             "token-efficient code retrieval. When the ast-squeeze skill is installed, load it "
             "before structural code navigation. Query tools default to response_format='concise'; "
             "request 'detailed' only when scores, snippets, or ranks are needed. Prefer "
-            "built-in grep/glob for short exact literal lookups in small files, and use "
-            "search_symbols for symbols and graph queries. Keep search_symbols to one or two "
-            "queries before reading a body. run_compact_cmd executes shell commands in the "
+            "built-in grep/glob for short exact literal lookups in small files; do not call "
+            "search_symbols to confirm one literal hit. Use search_symbols for symbols and "
+            "graph queries, and keep it to one or two queries before reading a body. "
+            "run_compact_cmd executes shell commands in the "
             "given cwd and returns compressed output; use it for test/build/log output, not "
             "for file listing or code search. Treat it as a local tool with the same trust "
             "level as a terminal."
@@ -489,6 +529,8 @@ def create_server(
         response_format: ResponseFormat = "concise",
     ) -> SearchSymbolsResult:
         """Search symbols through FTS5 BM25 (default) or optional local hybrid RRF.
+        Use for symbol names, ambiguous identifiers, and structural queries; for one
+        short literal lookup in a small file set, built-in grep is cheaper.
         ``response_format='concise'`` (default) returns the essential location fields;
         use ``'detailed'`` for scores, snippets, and rank metadata. ``auto_sync``
         refreshes dirty files before querying."""

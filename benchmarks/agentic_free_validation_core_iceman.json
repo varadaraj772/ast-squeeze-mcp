@@ -1,0 +1,863 @@
+{
+  "abort_reason": null,
+  "aborted": false,
+  "benchmark": "agentic-opencode-core-bench-l2-and-coir",
+  "complete": true,
+  "datasets": {
+    "core_bench_l2": {
+      "id": "zhangfw123/CORE-Bench",
+      "split": "LEVEL-2 selected Python repositories",
+      "tasks": 1
+    }
+  },
+  "elapsed_sec": 520.84,
+  "environment": {
+    "ast_squeeze_version": "0.1.0",
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "processor": "arm",
+    "python": "3.12.13"
+  },
+  "generated_at": "2026-12-20T06:34:07+00:00",
+  "harness": {
+    "agent": "opencode",
+    "arm_order": "counterbalanced by task and repeat index",
+    "arms": [
+      "baseline",
+      "ast_squeeze_organic"
+    ],
+    "ast_squeeze_arm": "OpenCode + ast-squeeze MCP server + installed skill loaded via project instructions",
+    "baseline_arm": "OpenCode built-in tools only",
+    "caps": {
+      "max_consecutive_errors": 2,
+      "max_cost_usd": 0.01,
+      "max_total_tokens": 4000000
+    },
+    "guided_prompt": "You are in a repository checkout whose files are named doc_XXXX.py.\n\nIssue / change request:\n{query}\n\nIdentify the file(s) that must be modified to implement this issue.\n\nLoad the ast-squeeze skill first and use its MCP code navigation tools (search_symbols, analyze_blast_radius, find_callers, find_callees, get_symbol_body) to locate the relevant code. Avoid repository-wide shell exploration and reading full files. Do not modify any files. Do not use the web.\n\nReturn only a JSON object with up to 5 filenames, ordered most relevant first, for example: {\"files\": [\"doc_0001.py\", \"doc_0002.py\"]}. The files must exist in the workspace.\n",
+    "model": "opencode-go/iceman-contributor-free",
+    "opencode_version": "opencode v2.5.1",
+    "organic_prompt": "You are in a repository checkout whose files are named doc_XXXX.py.\n\nIssue / change request:\n{query}\n\nIdentify the file(s) that must be modified to implement this issue.\n\nUse the available repository search and code navigation tools efficiently, including any relevant installed skill. Do not modify any files. Do not use the web.\n\nReturn only a JSON object with up to 5 filenames, ordered most relevant first, for example: {\"files\": [\"doc_0001.py\", \"doc_0002.py\"]}. The files must exist in the workspace.\n",
+    "primary_arm": "ast_squeeze_organic",
+    "prompt_parity": "baseline and ast_squeeze_organic use identical prompts; ast_squeeze_guided is reported separately",
+    "repeats_per_task_arm": 1,
+    "scoring": "Filename match against qrels; top 5 predictions; recall_at_5 = retrieved gold files / total gold files",
+    "skill_installation": "Treatment configures the bundled skill under .opencode/skills and loads it through opencode.json instructions; guided arm additionally names the skill in the prompt",
+    "standalone": true,
+    "statistics": {
+      "bootstrap_draws": 4000,
+      "cluster_bootstrap_by_source": true,
+      "mcnemar_exact_when_single_repeat": true,
+      "paired_by_task": true,
+      "seed": 20261218
+    },
+    "token_accounting": "OpenCode step_finish tokens: input + cache read + cache write + output + reasoning across all steps; tool_output_tokens counts tool result text separately"
+  },
+  "memory": {
+    "available_ram_mb_after": 8084,
+    "available_ram_mb_before": 7805,
+    "status": {
+      "available_mb": 8084,
+      "percent_used": 67.1,
+      "threshold_mb": 512,
+      "total_mb": 24576
+    }
+  },
+  "schema_version": 2,
+  "summary": {
+    "arms": {
+      "ast_squeeze_organic": {
+        "by_dataset": {
+          "core_bench_l2": {
+            "ast_squeeze_calls_avg": 8.0,
+            "ast_squeeze_used_rate": 1.0,
+            "cost_per_success_hit5": 0.0,
+            "cost_total": 0.0,
+            "elapsed_sec_avg": 221.68,
+            "failed_runs": 0,
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0,
+            "runs": 1,
+            "skill_loaded_rate": 0.0,
+            "successes_hit5": 1,
+            "tasks": 1,
+            "tokens_avg": {
+              "cache_read": 157184.0,
+              "cache_write": 0.0,
+              "input": 29837.0,
+              "output": 1176.0,
+              "reasoning": 10332.0,
+              "total": 198529.0
+            },
+            "tokens_per_success_hit5": 198529.0,
+            "tokens_total": {
+              "cache_read": 157184,
+              "cache_write": 0,
+              "input": 29837,
+              "output": 1176,
+              "reasoning": 10332,
+              "total": 198529
+            },
+            "tool_calls_avg": 12.0,
+            "tool_errors_total": 0,
+            "tool_output_by_tool": {
+              "execute": 5070,
+              "shell": 2320
+            },
+            "tool_output_tokens_avg": 7390.0,
+            "tool_output_tokens_total": 7390
+          }
+        },
+        "overall": {
+          "ast_squeeze_calls_avg": 8.0,
+          "ast_squeeze_used_rate": 1.0,
+          "cost_per_success_hit5": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 221.68,
+          "failed_runs": 0,
+          "hit_at_1": 1.0,
+          "hit_at_5": 1.0,
+          "mrr_at_5": 1.0,
+          "recall_at_5": 1.0,
+          "runs": 1,
+          "skill_loaded_rate": 0.0,
+          "successes_hit5": 1,
+          "tasks": 1,
+          "tokens_avg": {
+            "cache_read": 157184.0,
+            "cache_write": 0.0,
+            "input": 29837.0,
+            "output": 1176.0,
+            "reasoning": 10332.0,
+            "total": 198529.0
+          },
+          "tokens_per_success_hit5": 198529.0,
+          "tokens_total": {
+            "cache_read": 157184,
+            "cache_write": 0,
+            "input": 29837,
+            "output": 1176,
+            "reasoning": 10332,
+            "total": 198529
+          },
+          "tool_calls_avg": 12.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "execute": 5070,
+            "shell": 2320
+          },
+          "tool_output_tokens_avg": 7390.0,
+          "tool_output_tokens_total": 7390
+        }
+      },
+      "baseline": {
+        "by_dataset": {
+          "core_bench_l2": {
+            "ast_squeeze_calls_avg": 0.0,
+            "ast_squeeze_used_rate": 0.0,
+            "cost_per_success_hit5": 0.0,
+            "cost_total": 0.0,
+            "elapsed_sec_avg": 292.71,
+            "failed_runs": 0,
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0,
+            "runs": 1,
+            "skill_loaded_rate": 0.0,
+            "successes_hit5": 1,
+            "tasks": 1,
+            "tokens_avg": {
+              "cache_read": 265216.0,
+              "cache_write": 0.0,
+              "input": 39105.0,
+              "output": 1790.0,
+              "reasoning": 13332.0,
+              "total": 319443.0
+            },
+            "tokens_per_success_hit5": 319443.0,
+            "tokens_total": {
+              "cache_read": 265216,
+              "cache_write": 0,
+              "input": 39105,
+              "output": 1790,
+              "reasoning": 13332,
+              "total": 319443
+            },
+            "tool_calls_avg": 21.0,
+            "tool_errors_total": 0,
+            "tool_output_by_tool": {
+              "shell": 4213
+            },
+            "tool_output_tokens_avg": 4213.0,
+            "tool_output_tokens_total": 4213
+          }
+        },
+        "overall": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_per_success_hit5": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 292.71,
+          "failed_runs": 0,
+          "hit_at_1": 1.0,
+          "hit_at_5": 1.0,
+          "mrr_at_5": 1.0,
+          "recall_at_5": 1.0,
+          "runs": 1,
+          "skill_loaded_rate": 0.0,
+          "successes_hit5": 1,
+          "tasks": 1,
+          "tokens_avg": {
+            "cache_read": 265216.0,
+            "cache_write": 0.0,
+            "input": 39105.0,
+            "output": 1790.0,
+            "reasoning": 13332.0,
+            "total": 319443.0
+          },
+          "tokens_per_success_hit5": 319443.0,
+          "tokens_total": {
+            "cache_read": 265216,
+            "cache_write": 0,
+            "input": 39105,
+            "output": 1790,
+            "reasoning": 13332,
+            "total": 319443
+          },
+          "tool_calls_avg": 21.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "shell": 4213
+          },
+          "tool_output_tokens_avg": 4213.0,
+          "tool_output_tokens_total": 4213
+        }
+      }
+    },
+    "comparisons": {
+      "ast_squeeze_organic": {
+        "by_dataset": {
+          "core_bench_l2": {
+            "elapsed": {
+              "arm_avg": 221.68,
+              "baseline_avg": 292.71,
+              "reduction_pct": 24.27
+            },
+            "metrics": {
+              "hit_at_1": {
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 0.0,
+                "mcnemar_exact_p": 1.0,
+                "raw_deltas": [
+                  0.0
+                ]
+              },
+              "hit_at_5": {
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 0.0,
+                "mcnemar_exact_p": 1.0,
+                "raw_deltas": [
+                  0.0
+                ]
+              },
+              "mrr_at_5": {
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 0.0,
+                "raw_deltas": [
+                  0.0
+                ]
+              },
+              "recall_at_5": {
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 0.0,
+                "raw_deltas": [
+                  0.0
+                ]
+              }
+            },
+            "successes_hit5": {
+              "arm": 1,
+              "baseline": 1
+            },
+            "tokens": {
+              "arm_total": 198529,
+              "baseline_total": 319443,
+              "geomean_ratio_arm_over_baseline": 0.621,
+              "geomean_ratio_ci95": [
+                0.622,
+                0.622
+              ],
+              "token_reduction_pct": 37.85
+            },
+            "tool_calls": {
+              "arm_avg": 12.0,
+              "baseline_avg": 21.0,
+              "reduction_pct": 42.86
+            },
+            "tool_output_tokens": {
+              "arm_total": 7390,
+              "baseline_total": 4213,
+              "reduction_pct": -75.41
+            },
+            "vs": "baseline"
+          }
+        },
+        "is_primary": true,
+        "overall": {
+          "elapsed": {
+            "arm_avg": 221.68,
+            "baseline_avg": 292.71,
+            "reduction_pct": 24.27
+          },
+          "metrics": {
+            "hit_at_1": {
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "ci95_cluster_source": null,
+              "delta": 0.0,
+              "mcnemar_exact_p": 1.0,
+              "raw_deltas": [
+                0.0
+              ]
+            },
+            "hit_at_5": {
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "ci95_cluster_source": null,
+              "delta": 0.0,
+              "mcnemar_exact_p": 1.0,
+              "raw_deltas": [
+                0.0
+              ]
+            },
+            "mrr_at_5": {
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "ci95_cluster_source": null,
+              "delta": 0.0,
+              "raw_deltas": [
+                0.0
+              ]
+            },
+            "recall_at_5": {
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "ci95_cluster_source": null,
+              "delta": 0.0,
+              "raw_deltas": [
+                0.0
+              ]
+            }
+          },
+          "successes_hit5": {
+            "arm": 1,
+            "baseline": 1
+          },
+          "tokens": {
+            "arm_total": 198529,
+            "baseline_total": 319443,
+            "geomean_ratio_arm_over_baseline": 0.621,
+            "geomean_ratio_ci95": [
+              0.622,
+              0.622
+            ],
+            "token_reduction_pct": 37.85
+          },
+          "tool_calls": {
+            "arm_avg": 12.0,
+            "baseline_avg": 21.0,
+            "reduction_pct": 42.86
+          },
+          "tool_output_tokens": {
+            "arm_total": 7390,
+            "baseline_total": 4213,
+            "reduction_pct": -75.41
+          },
+          "vs": "baseline"
+        }
+      }
+    },
+    "primary_arm": "ast_squeeze_organic",
+    "schema_version": 2
+  },
+  "tasks": [
+    {
+      "arms": {
+        "ast_squeeze_organic": {
+          "ast_squeeze_calls_avg": 8.0,
+          "ast_squeeze_used_rate": 1.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 221.68,
+          "elapsed_sec_total": 221.68,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0
+          },
+          "pass_all_runs": {
+            "hit_at_1": true,
+            "hit_at_5": true,
+            "mrr_at_5": true,
+            "recall_at_5": true
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0046.py\"]}",
+              "ast_squeeze_calls": 8,
+              "ast_squeeze_tools": {
+                "get_symbol_body": 4,
+                "index_repo": 1,
+                "search_symbols": 3
+              },
+              "cost": 0.0,
+              "elapsed_sec": 221.68,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 1.0,
+                "hit_at_5": 1.0,
+                "mrr_at_5": 1.0,
+                "recall_at_5": 1.0
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0046.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6ddb06eaffezV2zkiPX9JjaNs",
+              "skill_loaded": false,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 157184,
+                "cache_write": 0,
+                "input": 29837,
+                "output": 1176,
+                "reasoning": 10332,
+                "steps": 10,
+                "total": 198529
+              },
+              "tool_calls": 12,
+              "tool_counts": {
+                "execute": 4,
+                "shell": 8
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"code\": \"await (async () => {\\n  // index first\\n  const idx = await tools.opencode.worktree_list(); // not needed\\n  return idx;\\n})();\"}",
+                  "is_error": false,
+                  "output_tokens": 5,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"command\": \"ls -la | head -30\"}",
+                  "is_error": false,
+                  "output_tokens": 871,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"code\": \"// Index the repo and search for load_dotenv\\nconst indexResult = await tools[\\\"ast-squeeze\\\"].index_repo({ repo_path: \\\".\\\", forc",
+                  "is_error": false,
+                  "output_tokens": 1603,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 12,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"code\": \"const [find, loadDef, test] = await Promise.all([\\n  tools[\\\"ast-squeeze\\\"].search_symbols({ query: \\\"find_dotenv\\\", limit: 10, mo",
+                  "is_error": false,
+                  "output_tokens": 1958,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"code\": \"const [load, find, values] = await Promise.all([\\n  tools[\\\"ast-squeeze\\\"].get_symbol_body({ qualified_name: \\\"load_dotenv\\\", cont",
+                  "is_error": false,
+                  "output_tokens": 1504,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 12,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 342,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 810,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 20,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 173,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 80,
+                  "status": "completed",
+                  "tool": "shell"
+                }
+              ],
+              "tool_output_by_tool": {
+                "execute": 5070,
+                "shell": 2320
+              },
+              "tool_output_tokens": 7390,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_core_traces/core_theskumar__python_theskumar__python-dotenv-563__ast_squeeze_organic_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 0.0,
+          "tokens_avg": {
+            "cache_read": 157184.0,
+            "cache_write": 0.0,
+            "input": 29837.0,
+            "output": 1176.0,
+            "reasoning": 10332.0,
+            "total": 198529.0
+          },
+          "tokens_total": {
+            "cache_read": 157184,
+            "cache_write": 0,
+            "input": 29837,
+            "output": 1176,
+            "reasoning": 10332,
+            "total": 198529
+          },
+          "tool_calls_avg": 12.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "execute": 5070,
+            "shell": 2320
+          },
+          "tool_output_tokens_avg": 7390.0,
+          "tool_output_tokens_total": 7390
+        },
+        "baseline": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 292.71,
+          "elapsed_sec_total": 292.71,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0
+          },
+          "pass_all_runs": {
+            "hit_at_1": true,
+            "hit_at_5": true,
+            "mrr_at_5": true,
+            "recall_at_5": true
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0046.py\"]}",
+              "ast_squeeze_calls": 0,
+              "ast_squeeze_tools": {},
+              "cost": 0.0,
+              "elapsed_sec": 292.71,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 1.0,
+                "hit_at_5": 1.0,
+                "mrr_at_5": 1.0,
+                "recall_at_5": 1.0
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0046.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6ddf7f1affeO2nVMBiVFgPIat",
+              "skill_loaded": false,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 265216,
+                "cache_write": 0,
+                "input": 39105,
+                "output": 1790,
+                "reasoning": 13332,
+                "steps": 19,
+                "total": 319443
+              },
+              "tool_calls": 21,
+              "tool_counts": {
+                "shell": 21
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"command\": \"ls\"}",
+                  "is_error": false,
+                  "output_tokens": 820,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"find . -maxdepth 2 -type f -name 'doc_*.py' | head -30\"}",
+                  "is_error": false,
+                  "output_tokens": 210,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 6,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 6,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 342,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 342,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 342,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 53,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 160,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 342,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 33,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 981,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 342,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 49,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 6,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 122,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"python3.13 -c \\\"import sys; print(hasattr(sys.modules['__main__'], '__file__'))\\\" 2>&1 | tail -10\"}",
+                  "is_error": false,
+                  "output_tokens": 14,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"python3 --version 2>&1 | tail -5\"}",
+                  "is_error": false,
+                  "output_tokens": 8,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 12,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"python3 -c \\\"main = __import__('__main__', None, None, fromlist=['__file__']); print(hasattr(main, '__file__')); print(getattr(",
+                  "is_error": false,
+                  "output_tokens": 5,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-jegdzr9f/core_theskumar__python_theskumar__pyth",
+                  "is_error": false,
+                  "output_tokens": 18,
+                  "status": "completed",
+                  "tool": "shell"
+                }
+              ],
+              "tool_output_by_tool": {
+                "shell": 4213
+              },
+              "tool_output_tokens": 4213,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_core_traces/core_theskumar__python_theskumar__python-dotenv-563__baseline_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 0.0,
+          "tokens_avg": {
+            "cache_read": 265216.0,
+            "cache_write": 0.0,
+            "input": 39105.0,
+            "output": 1790.0,
+            "reasoning": 13332.0,
+            "total": 319443.0
+          },
+          "tokens_total": {
+            "cache_read": 265216,
+            "cache_write": 0,
+            "input": 39105,
+            "output": 1790,
+            "reasoning": 13332,
+            "total": 319443
+          },
+          "tool_calls_avg": 21.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "shell": 4213
+          },
+          "tool_output_tokens_avg": 4213.0,
+          "tool_output_tokens_total": 4213
+        }
+      },
+      "ast_squeeze_index_seconds_avg": {
+        "ast_squeeze_organic": 0.182,
+        "baseline": 0.0
+      },
+      "corpus_files": 136,
+      "dataset": "core_bench_l2",
+      "detail": "136 corpus documents",
+      "gold_files": [
+        "doc_0046.py"
+      ],
+      "query": "load_dotenv fails to find .env file by default under python 3.13\nWhen using python 3.13, load_dotenv() requires an explicit path to a dotenv file in the current directory.\n\n```\n% cat .env\nFOO=\"bar\"\n```\n\n```python\nPython 3.12.9 (main, Mar 24 2025, 18:36:22) [Clang 16.0.0 (clang-1600.0.26.6)] on darwin\nType \"help\", \"copyright\", \"credits\" or \"license\" for more information.\n>>> import dotenv, dotenv.version\n>>> dotenv.version.__version__\n'1.0.1'\n>>> dotenv.load_dotenv()\nTrue\n\nPython 3.12.9 (main, Mar 24 2025, 18:36:22) [Clang 16.0.0 (clang-1600.0.26.6)] on darwin\nType \"help\", \"copyright\", \"credits\" or \"license\" for more information.\n>>> import dotenv, dotenv.version\n>>> dotenv.version.__version__\n'1.1.0'\n>>> dotenv.load_dotenv()\nTrue\n\nPython 3.13.3 (main, May 17 2025, 17:59:15) [Clang 17.0.0 (clang-1700.0.13.3)] on darwin\nType \"help\", \"copyright\", \"credits\" or \"license\" for more information.\n>>> import dotenv, dotenv.version\n>>> dotenv.version.__version__\n'1.0.1'\n>>> dotenv.load_dotenv()\nFalse\n>>> dotenv.load_dotenv('.env')\nTrue\n\nPython 3.13.3 (main, May 17 2025, 17:59:15) [Clang 17.0.0 (clang-1700.0.13.3)] on darwin\nType \"help\", \"copyright\", \"credits\" or \"license\" for more information.\n>>> import dotenv, dotenv.version\n>>> dotenv.version.__version__\n'1.1.0'\n>>> dotenv.load_dotenv()\nFalse\n>>> dotenv.load_dotenv('.env')\nTrue\n```",
+      "query_id": "theskumar__python-dotenv-563",
+      "source": "SWE-bench-Live/theskumar__python",
+      "task_id": "core_theskumar__python_theskumar__python-dotenv-563"
+    }
+  ],
+  "usage_spent": {
+    "caps": {
+      "max_consecutive_errors": 2,
+      "max_cost_usd": 0.01,
+      "max_total_tokens": 4000000
+    },
+    "cost_usd": 0.0,
+    "tokens": 517972
+  }
+}

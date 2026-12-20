@@ -56,6 +56,44 @@ def test_symbol_metadata_and_fts_expansion(indexed, db: Database):
     assert run[0]["signature"].startswith("def run(self)")
 
 
+def test_symbol_context_indexes_body_identifiers_and_comments(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "feature.py").write_text(
+        '''def handle_request(value):
+    """Handle a request."""
+    # RETRY_TOKEN policy marker
+    quota_policy = "billing_quota"
+    retry_token = normalize_retry_token(value)
+    return quota_policy, retry_token
+''',
+        encoding="utf-8",
+    )
+    (repo / "web.ts").write_text(
+        """// FEATURE_FLAG rollout marker
+export function renderBanner(value: number): string {
+  // LEGACY_BANNER fallback
+  const retryBudget = value + 1;
+  return `banner ${retryBudget}`;
+}
+""",
+        encoding="utf-8",
+    )
+    db = Database(tmp_path / "index.db")
+    Indexer(db, ResourceLimits()).index_repo(repo)
+    for query in ("RETRY_TOKEN", "billing_quota", "policy"):
+        assert "handle_request" in _symbol_names(db, query)
+    for query in ("FEATURE_FLAG", "LEGACY_BANNER", "banner"):
+        assert "renderBanner" in _symbol_names(db, query)
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT search_text FROM symbols WHERE name = ?", ("handle_request",)
+        ).fetchone()
+    assert row is not None
+    assert len(row[0]) <= 8_000
+    assert "retry" in row[0].lower()
+
+
 def test_ignored_directories_and_binaries(indexed, db: Database, repo: Path):
     assert _symbol_names(db, "should_not_exist") == set()
     assert _symbol_names(db, "git_only_symbol") == set()

@@ -10,17 +10,17 @@ Use this skill when you need to understand unfamiliar code, trace a call chain a
 ## Preconditions
 
 1. Confirm the MCP server `ast-squeeze` is connected.
-2. Index the workspace once:
+2. The first query with `auto_sync=true` initializes the workspace automatically. To index explicitly or re-index:
 
 ```text
 index_repo(repo_path=".", force=false, min_free_ram_mb=512)
 ```
 
-Indexing is incremental. Query tools can auto-sync changed files when `auto_sync=true`.
+Indexing is incremental. Query tools auto-sync changed files when `auto_sync=true`.
 
 ## Route by task
 
-- Short literal query, exact string, small file set, or an obvious single file: use OpenCode built-in `grep`, `glob`, or `read` directly.
+- Short literal query, exact string, small file set, or an obvious single file: use OpenCode built-in `grep`, `glob`, or `read` directly. Do not call `search_symbols` just to confirm one literal hit.
 - Symbol definition, ambiguous name, cross-file callers or callees, import-aware navigation, or blast radius: use ast-squeeze.
 - Long test, build, or log output: use `run_compact_cmd`; do not use it for `ls`, `find`, or `cat` as a search substitute.
 
@@ -35,7 +35,8 @@ search_symbols(query="billing validate token", kind=null, limit=10, mode="lexica
 ```
 
 - Query tools default to `response_format="concise"`, which returns essential fields. Request `"detailed"` only if you need scores, snippets, or rank metadata.
-- Use at most two `search_symbols` queries. Do not keep rephrasing the same query. If results are weak, inspect one candidate or fall back to built-in grep.
+- Use at most two targeted `search_symbols` queries. Do not keep rephrasing the same query. If results are weak, inspect one candidate or fall back to built-in grep.
+- For issue-to-edit tasks that may touch multiple files, do not stop at the first match: after finding one relevant symbol, make one targeted follow-up query for related symbols or terms and include every distinct relevant file you can justify, up to five.
 - Start with `mode="lexical"`. Use `mode="hybrid"` only when lexical misses semantic matches and the optional `fastembed` extra is installed.
 - Prefer exact names or qualified names in later calls: `BillingService.validate`.
 
@@ -88,6 +89,7 @@ This strips ANSI, collapses repeated frames and logs, preserves error heads/tail
 
 - Do not read full files to find a definition. Use `get_symbol_body`.
 - Do not run a repository-wide grep before checking whether a structural query fits. For simple literal lookups, built-in grep is appropriate.
+- Do not call ast-squeeze for a single short lookup under about eight words with no identifier, file path, caller question, or cross-file relation. Use built-in grep/glob/read; switch to ast-squeeze only after grep shows the problem is structural or ambiguous.
 - Do not trust `NAME_FALLBACK` as proof of a call edge without checking the body.
 - If `stale=true`, the graph changed during the query. Re-run with `auto_sync=true`.
 - If `fallback_reason` is set on a hybrid search, the result came from lexical mode.

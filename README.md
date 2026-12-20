@@ -7,7 +7,7 @@ The problem: code agents usually retrieve context by reading whole files or grep
 - Incremental Tree-sitter indexer for Python, TypeScript/TSX, and JavaScript.
 - Import-aware linker with `SAME_CLASS_OR_FILE`, `EXACT_IMPORT`, `NAME_FALLBACK`, `DYNAMIC_CALLBACK`, `DYNAMIC_ATTRIBUTE`, `EXTERNAL_OR_BUILTIN`, and `UNRESOLVED` tiers.
 - Barrel re-export resolution for Python `__init__.py` and TypeScript `index.ts`.
-- SQLite FTS5 search over names, signatures, and docstrings.
+- SQLite FTS5 search over names, signatures, docstrings, and bounded leading/body comments and string literals for issue-to-edit matching.
 - Optional local hybrid search: FTS5 BM25 fused with `fastembed` vectors via RRF.
 - Call graph queries: callers, callees, and reverse-BFS blast radius with verdicts.
 - Fast dirty-file auto-sync using `os.scandir` mtime checks.
@@ -66,6 +66,12 @@ The Python `sqlite3` build must include FTS5. CPython's official macOS/Linux bui
 ## Quick start
 
 ```bash
+# One-command OpenCode setup: skill, MCP server, instructions, and safe permissions
+ast-squeeze-mcp install
+
+# Config to merge into global ~/.config/opencode instead
+ast-squeeze-mcp install --global
+
 # Index the current repository into ./.ast-squeeze/index.db
 ast-squeeze-mcp index .
 
@@ -98,6 +104,8 @@ ast-squeeze-mcp index /path/to/repo --db /path/to/index.db
 ```
 
 Default database path: `./.ast-squeeze/index.db`, overridable with `--db` or `AST_SQUEEZE_DB`. Paths stored in SQLite are absolute; moving a repository requires re-indexing.
+
+`ast-squeeze-mcp install` copies the skill to `.opencode/skills/ast-squeeze/SKILL.md`, writes the compact routing instruction `.opencode/ast-squeeze.md`, safely merges the `ast-squeeze` MCP server, instruction path, and `run_compact_cmd` `ask` permission into the project's `opencode.json`/`.jsonc` (preserving other settings and writing a `.bak` backup), and adds `.ast-squeeze/` to an existing `.gitignore`. Query tools auto-index the current workspace on the first `auto_sync=true` call when no index exists, so explicit `index` is optional; set `auto_sync=false` if you want to prevent writes until you index manually.
 
 ### OpenCode configuration
 
@@ -179,7 +187,7 @@ Clients should treat annotations as hints, not a security boundary. Pair them wi
 
 ### Agent skill installation
 
-The bundled skill teaches task routing, the `search_symbols` → `analyze_blast_radius` → `get_symbol_body` workflow, and bounded use of `run_compact_cmd`. The installer copies the skill and prints an exact `opencode.json` snippet that loads it through `instructions`, so adoption does not depend on the model choosing the skill tool on its own. The skill is also packaged under `share/ast-squeeze-mcp/` for wheel installs:
+The bundled skill teaches task routing, the `search_symbols` → `analyze_blast_radius` → `get_symbol_body` workflow, and bounded use of `run_compact_cmd`. `install` copies the full skill to `.opencode/skills/ast-squeeze/SKILL.md`, writes a short routing instruction file to `.opencode/ast-squeeze.md`, and merges that instruction path into the project config so adoption does not depend on the model choosing the full skill tool on its own. The legacy `install-skill` command still prints an exact snippet; the skill is also packaged under `share/ast-squeeze-mcp/` for wheel installs:
 
 ```bash
 ast-squeeze-mcp install-skill
@@ -196,7 +204,7 @@ cp -R skills/ast-squeeze .opencode/skills/
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "instructions": [".opencode/skills/ast-squeeze/SKILL.md"],
+  "instructions": [".opencode/ast-squeeze.md"],
   "skills": ["./skills"]
 }
 ```
@@ -368,7 +376,7 @@ Streaming guarantees:
 - Files are hashed in 256 KiB chunks. A changed file is then read once, bounded by the cap.
 - One `tree_sitter.Tree` and one source buffer exist at a time. Extraction converts nodes to plain dataclasses before the next file.
 - Raw bytes and trees are explicitly dropped; parser and query caches are bounded.
-- No repository file contents are stored in SQLite; only metadata, symbols, signatures, docstrings, imports, edges, and optional vectors.
+- No full repository files are stored in SQLite; only metadata, symbols, signatures, docstrings, bounded search context (comments and string literals), imports, edges, and optional vectors.
 - If RAM drops below the floor mid-run, the current batch is flushed and indexing stops with `aborted=true`.
 
 `tests/test_memory_leaks.py` runs repeated forced index, linker, mtime scan, terminal compression, and JSON compression cycles under `tracemalloc` and RSS sampling. It asserts:
@@ -466,13 +474,21 @@ Results: `benchmarks/multihop_results.json`.
 # Inspect task selection and planned runs without calling a model
 .venv/bin/python benchmarks/run_agentic_bench.py --dry-run
 
-# Defaults to the working free model opencode-go/subq-savant-1.4-free; caps tokens/cost and stops on quota errors
+# Defaults to opencode-go/iceman-contributor-free (needs OpenCode >=2.5.1 and workspace data-training consent); caps tokens/cost and stops on quota errors
 .venv/bin/python benchmarks/run_agentic_bench.py --output benchmarks/agentic_results.json
 ```
 
 Raise `--max-total-tokens` and `--max-cost-usd` explicitly for a larger run. The tables below are from the original pre-fix run on 2026-12-18 with OpenCode v2.1.4 and `opencode-go/deepseek-v4.1-flash-fast`: 10 CORE-Bench Level-2 tasks (8 Python repositories, 136 to 657 documents each) plus 10 CoIR CoSQA test tasks (200 snippets per task: 10 gold + 190 deterministic decoys), 40 runs total, 0 failed runs. A paid post-fix rerun was aborted by the OpenCode Go quota; its incomplete raw JSON is local-only and not committed.
 
 Post-fix free-model validation on 2026-12-19 used `opencode-go/subq-savant-1.4-free` at $0.00 reported cost: the 2-task CoSQA subset completed with both arms at Hit@1/Recall@5 = 1.0 (baseline 278,418 tokens, 17.5 tool calls/run; ast-squeeze organic 457,834 tokens, 15.0 tool calls/run, ast-squeeze used on 1/2 tasks). A 300 s bounded CORE-Bench run timed out on both arms. Rerunning with a 900 s timeout completed: baseline scored 0 (818,328 tokens, 52 tools, 411.3 s) while the organic arm scored Hit@1 = 1.0 (2,466,899 tokens, 127 tools, 630.9 s) but made 0 ast-squeeze calls, so it does not validate ast-squeeze usage. Raw evidence: `benchmarks/agentic_free_validation_coir.json`, `benchmarks/agentic_free_validation_core.json`, and `benchmarks/agentic_free_validation_core_900.json`; details in `benchmarks/AGENTIC_BENCH.md`.
+
+The harness now defaults to `opencode-go/iceman-contributor-free` and selects the newest installed OpenCode CLI (it needs CLI 2.5.1 or newer because 2.1.4 hits a `reasoning_details` history protocol error). With OpenCode 2.5.1, a 1-task CoSQA probe solved the task at $0.00 cost in 32.38 s using 91,923 tokens and 12 tool calls. On 2026-12-20, a CORE-Bench validation on `core_theskumar__python_theskumar__python-dotenv-563` (136 files, 1 gold) also completed at $0.00: both arms scored Hit@1/Recall@5 = 1.0, baseline used 319,443 tokens, 21 tool calls and 292.71 s, while ast-squeeze organic used 198,529 tokens, 12 tool calls, 221.68 s, and made 8 ast-squeeze calls (used rate 1.0). That is a single-task directional result (37.85% fewer tokens, 42.86% fewer tool calls, 24.27% lower time), not a population estimate. Raw evidence: `benchmarks/agentic_free_validation_core_iceman.json`.
+
+A second CORE-Bench free validation on `core_spulec__freezegun_spulec__freezegun-582` (227 files, 4 gold) completed at $0.00: both arms scored Hit@1 = 1.0, Recall@5 = 0.25, MRR@5 = 1.0; baseline used 219,603 tokens, 13 tool calls, 98.25 s; organic used 198,471 tokens, 15 tool calls, 93.47 s, and made 0 ast-squeeze calls. Raw evidence: `benchmarks/agentic_free_validation_core_freezegun582_iceman.json`.
+
+After switching project instructions to the compact `.opencode/ast-squeeze.md` routing file, rerunning `freezegun-582` gave organic adoption: 4 ast-squeeze calls (used rate 1.0), Hit@1 = 1.0, Recall@5 = 0.25 vs baseline 0.75 (single-run recall regression), tokens 99,697 vs 202,076 (-50.66%), tool output tokens 2,401 vs 10,530 (-77.20%), tool calls 10 vs 17 (-41.18%), time 79.66 s vs 145.81 s (-45.37%). Raw evidence: `benchmarks/agentic_free_validation_core_freezegun582_iceman_v2.json`.
+
+After strengthening the shared prompt and compact instructions to collect all relevant files up to five and make one targeted follow-up query, the next `freezegun-582` run completed at $0.00 with: Hit@1 = 1.0 for both arms; Recall@5 = 0.75 organic vs 0.25 baseline (+0.50); total tokens 128,448 vs 251,979 (-49.02%); tool output tokens 8,305 vs 14,583 (-43.05%); tool calls 7 vs 20 (-65.00%); time 95.33 s vs 122.84 s (-22.39%); 15 ast-squeeze calls (used rate 1.0). Raw evidence: `benchmarks/agentic_free_validation_core_freezegun582_iceman_v3.json`.
 
 | Dataset (tasks) | Arm | Hit@1 | Hit@5 | Recall@5 | MRR@5 | Total tokens | Tool calls / task | Elapsed s / task |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -510,9 +526,10 @@ Indexed corpus: 16 files, 328 symbols, 2925 edges, 1.3 MiB on disk.
 .venv/bin/pytest -v
 ```
 
-75 tests cover:
+82 tests cover:
 
-- Python/TypeScript/JavaScript extraction, qualified names, signatures, docstrings.
+- Python/TypeScript/JavaScript extraction, qualified names, signatures, docstrings, and bounded comment/string context search for issue localization.
+- GitHub Actions CI workflow (`.github/workflows/ci.yml`) for lint, dependency check, tests, package build, and installed-wheel smoke test.
 - Import tables and exact alias resolution (`from a import validate as v`), relative imports, TS named/namespace imports.
 - Python and TypeScript barrel re-exports to `EXACT_IMPORT`.
 - External and builtin classification for stdlib, third-party imports, `logger.*`, common receiver methods, and pytest fixtures.
@@ -522,7 +539,8 @@ Indexed corpus: 16 files, 328 symbols, 2925 edges, 1.3 MiB on disk.
 - MCP tool annotations and the `AST_SQUEEZE_DISABLE_SHELL` kill switch.
 - Concise/detailed query response formats, compact payload reduction, and body `max_lines` limits.
 - Agentic benchmark scoring, prompt parity, quota detection, bootstrap intervals, and paired comparison math.
-- Installed-wheel skill data and project or global skill installation.
+- Installed-wheel skill data, legacy skill installation, and one-command OpenCode installer merging JSON/JSONC safely.
+- First-query automatic workspace indexing with explicit `auto_sync=false` opt-out.
 - Resolution tier precedence and rejection of cross-module collisions.
 - Incremental skip, forced reindex, modified-file replacement, deleted-file purge, empty-file manifest persistence.
 - Deleted local module imports remain internal `UNRESOLVED`, not third-party external.
