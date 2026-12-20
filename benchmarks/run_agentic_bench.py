@@ -1179,11 +1179,14 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                 )
             )
     if args.filter:
-        needle = args.filter.lower()
+        needles = [item.strip().lower() for item in args.filter.split(",") if item.strip()]
         tasks = [
             task
             for task in tasks
-            if needle in task.task_id.lower() or needle in task.query.lower()
+            if any(
+                needle in task.task_id.lower() or needle in task.query.lower()
+                for needle in needles
+            )
         ]
     if not tasks:
         raise RuntimeError("No benchmark tasks selected")
@@ -1659,7 +1662,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--coir-decoys", type=int, default=DEFAULT_COIR_DECOYS)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--bootstrap-draws", type=int, default=DEFAULT_BOOTSTRAP_DRAWS)
-    parser.add_argument("--filter", default=None, help="Substring filter on task id or query")
+    parser.add_argument(
+        "--filter",
+        default=None,
+        help="Comma-separated substrings matched against task id or query",
+    )
     parser.add_argument("--timeout-sec", type=int, default=DEFAULT_RUN_TIMEOUT_SEC)
     parser.add_argument("--min-free-ram-mb", type=int, default=512)
     parser.add_argument("--opencode-bin", default=None)

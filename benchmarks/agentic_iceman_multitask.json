@@ -1,0 +1,3015 @@
+{
+  "abort_reason": null,
+  "aborted": false,
+  "benchmark": "agentic-opencode-core-bench-l2-and-coir",
+  "complete": true,
+  "datasets": {
+    "coir_cosqa": {
+      "decoys_per_task": 190,
+      "id": "CoIR-Retrieval/cosqa",
+      "seed": 20261218,
+      "split": "test",
+      "tasks": 2
+    },
+    "core_bench_l2": {
+      "id": "zhangfw123/CORE-Bench",
+      "split": "LEVEL-2 selected Python repositories",
+      "tasks": 3
+    }
+  },
+  "elapsed_sec": 1235.86,
+  "environment": {
+    "ast_squeeze_version": "0.1.0",
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "processor": "arm",
+    "python": "3.12.13"
+  },
+  "generated_at": "2026-12-20T08:20:52+00:00",
+  "harness": {
+    "agent": "opencode",
+    "arm_order": "counterbalanced by task and repeat index",
+    "arms": [
+      "baseline",
+      "ast_squeeze_organic"
+    ],
+    "ast_squeeze_arm": "OpenCode + ast-squeeze MCP server + installed skill loaded via project instructions",
+    "baseline_arm": "OpenCode built-in tools only",
+    "caps": {
+      "max_consecutive_errors": 4,
+      "max_cost_usd": 0.01,
+      "max_total_tokens": 10000000
+    },
+    "guided_prompt": "You are in a repository checkout whose files are named doc_XXXX.py.\n\nIssue / change request:\n{query}\n\nIdentify the file(s) that must be modified to implement this issue.\n\nLoad the ast-squeeze skill first and use its MCP code navigation tools (search_symbols, analyze_blast_radius, find_callers, find_callees, get_symbol_body) to locate the relevant code. Avoid repository-wide shell exploration and reading full files. Do not modify any files. Do not use the web.\n\nReturn only a JSON object listing all relevant filenames, up to 5, ordered most relevant first. Do not stop after the first match when multiple files are involved, for example: {\"files\": [\"doc_0001.py\", \"doc_0002.py\"]}. The files must exist in the workspace.\n",
+    "model": "opencode-go/iceman-contributor-free",
+    "opencode_version": "opencode v2.5.1",
+    "organic_prompt": "You are in a repository checkout whose files are named doc_XXXX.py.\n\nIssue / change request:\n{query}\n\nIdentify the file(s) that must be modified to implement this issue.\n\nUse the available repository search and code navigation tools efficiently, including any relevant installed skill. Do not modify any files. Do not use the web.\n\nReturn only a JSON object listing all relevant filenames, up to 5, ordered most relevant first. Do not stop after the first match when multiple files are involved, for example: {\"files\": [\"doc_0001.py\", \"doc_0002.py\"]}. The files must exist in the workspace.\n",
+    "primary_arm": "ast_squeeze_organic",
+    "prompt_parity": "baseline and ast_squeeze_organic use identical prompts; ast_squeeze_guided is reported separately",
+    "repeats_per_task_arm": 1,
+    "scoring": "Filename match against qrels; top 5 predictions; recall_at_5 = retrieved gold files / total gold files",
+    "skill_installation": "Treatment installs the skill under .opencode/skills, writes compact routing instructions to .opencode/ast-squeeze.md, and loads that file through opencode.json instructions; guided arm additionally names the skill in the prompt",
+    "standalone": true,
+    "statistics": {
+      "bootstrap_draws": 4000,
+      "cluster_bootstrap_by_source": true,
+      "mcnemar_exact_when_single_repeat": true,
+      "paired_by_task": true,
+      "seed": 20261218
+    },
+    "token_accounting": "OpenCode step_finish tokens: input + cache read + cache write + output + reasoning across all steps; tool_output_tokens counts tool result text separately"
+  },
+  "memory": {
+    "available_ram_mb_after": 9029,
+    "available_ram_mb_before": 7753,
+    "status": {
+      "available_mb": 9029,
+      "percent_used": 63.3,
+      "threshold_mb": 512,
+      "total_mb": 24576
+    }
+  },
+  "schema_version": 2,
+  "summary": {
+    "arms": {
+      "ast_squeeze_organic": {
+        "by_dataset": {
+          "coir_cosqa": {
+            "ast_squeeze_calls_avg": 3.0,
+            "ast_squeeze_used_rate": 1.0,
+            "cost_per_success_hit5": 0.0,
+            "cost_total": 0.0,
+            "elapsed_sec_avg": 53.12,
+            "failed_runs": 0,
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0,
+            "runs": 2,
+            "skill_loaded_rate": 0.5,
+            "successes_hit5": 2,
+            "tasks": 2,
+            "tokens_avg": {
+              "cache_read": 82432.0,
+              "cache_write": 0.0,
+              "input": 15497.5,
+              "output": 644.0,
+              "reasoning": 1551.0,
+              "total": 100124.5
+            },
+            "tokens_per_success_hit5": 100124.5,
+            "tokens_total": {
+              "cache_read": 164864,
+              "cache_write": 0,
+              "input": 30995,
+              "output": 1288,
+              "reasoning": 3102,
+              "total": 200249
+            },
+            "tool_calls_avg": 10.5,
+            "tool_errors_total": 0,
+            "tool_output_by_tool": {
+              "execute": 11282,
+              "grep": 323,
+              "shell": 322,
+              "skill": 1256
+            },
+            "tool_output_tokens_avg": 6591.5,
+            "tool_output_tokens_total": 13183
+          },
+          "core_bench_l2": {
+            "ast_squeeze_calls_avg": 9.33,
+            "ast_squeeze_used_rate": 1.0,
+            "cost_per_success_hit5": 0.0,
+            "cost_total": 0.0,
+            "elapsed_sec_avg": 158.49,
+            "failed_runs": 0,
+            "hit_at_1": 0.6667,
+            "hit_at_5": 0.6667,
+            "mrr_at_5": 0.6667,
+            "recall_at_5": 0.25,
+            "runs": 3,
+            "skill_loaded_rate": 1.0,
+            "successes_hit5": 2,
+            "tasks": 3,
+            "tokens_avg": {
+              "cache_read": 262144.0,
+              "cache_write": 0.0,
+              "input": 29867.3,
+              "output": 1924.7,
+              "reasoning": 5864.0,
+              "total": 299800.0
+            },
+            "tokens_per_success_hit5": 449700.0,
+            "tokens_total": {
+              "cache_read": 786432,
+              "cache_write": 0,
+              "input": 89602,
+              "output": 5774,
+              "reasoning": 17592,
+              "total": 899400
+            },
+            "tool_calls_avg": 22.67,
+            "tool_errors_total": 0,
+            "tool_output_by_tool": {
+              "execute": 21331,
+              "grep": 11194,
+              "read": 1782,
+              "shell": 5152,
+              "skill": 3804
+            },
+            "tool_output_tokens_avg": 14421.0,
+            "tool_output_tokens_total": 43263
+          }
+        },
+        "overall": {
+          "ast_squeeze_calls_avg": 6.8,
+          "ast_squeeze_used_rate": 1.0,
+          "cost_per_success_hit5": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 116.34,
+          "failed_runs": 0,
+          "hit_at_1": 0.8,
+          "hit_at_5": 0.8,
+          "mrr_at_5": 0.8,
+          "recall_at_5": 0.55,
+          "runs": 5,
+          "skill_loaded_rate": 0.8,
+          "successes_hit5": 4,
+          "tasks": 5,
+          "tokens_avg": {
+            "cache_read": 190259.2,
+            "cache_write": 0.0,
+            "input": 24119.4,
+            "output": 1412.4,
+            "reasoning": 4138.8,
+            "total": 219929.8
+          },
+          "tokens_per_success_hit5": 274912.2,
+          "tokens_total": {
+            "cache_read": 951296,
+            "cache_write": 0,
+            "input": 120597,
+            "output": 7062,
+            "reasoning": 20694,
+            "total": 1099649
+          },
+          "tool_calls_avg": 17.8,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "execute": 32613,
+            "grep": 11517,
+            "read": 1782,
+            "shell": 5474,
+            "skill": 5060
+          },
+          "tool_output_tokens_avg": 11289.2,
+          "tool_output_tokens_total": 56446
+        }
+      },
+      "baseline": {
+        "by_dataset": {
+          "coir_cosqa": {
+            "ast_squeeze_calls_avg": 0.0,
+            "ast_squeeze_used_rate": 0.0,
+            "cost_per_success_hit5": 0.0,
+            "cost_total": 0.0,
+            "elapsed_sec_avg": 82.14,
+            "failed_runs": 0,
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0,
+            "runs": 2,
+            "skill_loaded_rate": 0.0,
+            "successes_hit5": 2,
+            "tasks": 2,
+            "tokens_avg": {
+              "cache_read": 127744.0,
+              "cache_write": 0.0,
+              "input": 19736.5,
+              "output": 1026.0,
+              "reasoning": 2392.0,
+              "total": 150898.5
+            },
+            "tokens_per_success_hit5": 150898.5,
+            "tokens_total": {
+              "cache_read": 255488,
+              "cache_write": 0,
+              "input": 39473,
+              "output": 2052,
+              "reasoning": 4784,
+              "total": 301797
+            },
+            "tool_calls_avg": 13.5,
+            "tool_errors_total": 0,
+            "tool_output_by_tool": {
+              "glob": 6020,
+              "grep": 2322,
+              "read": 109,
+              "shell": 1976
+            },
+            "tool_output_tokens_avg": 5213.5,
+            "tool_output_tokens_total": 10427
+          },
+          "core_bench_l2": {
+            "ast_squeeze_calls_avg": 0.0,
+            "ast_squeeze_used_rate": 0.0,
+            "cost_per_success_hit5": 0.0,
+            "cost_total": 0.0,
+            "elapsed_sec_avg": 160.3,
+            "failed_runs": 0,
+            "hit_at_1": 0.6667,
+            "hit_at_5": 0.6667,
+            "mrr_at_5": 0.6667,
+            "recall_at_5": 0.4167,
+            "runs": 3,
+            "skill_loaded_rate": 0.0,
+            "successes_hit5": 2,
+            "tasks": 3,
+            "tokens_avg": {
+              "cache_read": 205312.0,
+              "cache_write": 0.0,
+              "input": 24421.7,
+              "output": 1683.3,
+              "reasoning": 6354.7,
+              "total": 237771.7
+            },
+            "tokens_per_success_hit5": 356657.5,
+            "tokens_total": {
+              "cache_read": 615936,
+              "cache_write": 0,
+              "input": 73265,
+              "output": 5050,
+              "reasoning": 19064,
+              "total": 713315
+            },
+            "tool_calls_avg": 20.67,
+            "tool_errors_total": 0,
+            "tool_output_by_tool": {
+              "glob": 7220,
+              "grep": 10116,
+              "shell": 10142
+            },
+            "tool_output_tokens_avg": 9159.3,
+            "tool_output_tokens_total": 27478
+          }
+        },
+        "overall": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_per_success_hit5": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 129.04,
+          "failed_runs": 0,
+          "hit_at_1": 0.8,
+          "hit_at_5": 0.8,
+          "mrr_at_5": 0.8,
+          "recall_at_5": 0.65,
+          "runs": 5,
+          "skill_loaded_rate": 0.0,
+          "successes_hit5": 4,
+          "tasks": 5,
+          "tokens_avg": {
+            "cache_read": 174284.8,
+            "cache_write": 0.0,
+            "input": 22547.6,
+            "output": 1420.4,
+            "reasoning": 4769.6,
+            "total": 203022.4
+          },
+          "tokens_per_success_hit5": 253778.0,
+          "tokens_total": {
+            "cache_read": 871424,
+            "cache_write": 0,
+            "input": 112738,
+            "output": 7102,
+            "reasoning": 23848,
+            "total": 1015112
+          },
+          "tool_calls_avg": 17.8,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "glob": 13240,
+            "grep": 12438,
+            "read": 109,
+            "shell": 12118
+          },
+          "tool_output_tokens_avg": 7581.0,
+          "tool_output_tokens_total": 37905
+        }
+      }
+    },
+    "comparisons": {
+      "ast_squeeze_organic": {
+        "by_dataset": {
+          "coir_cosqa": {
+            "elapsed": {
+              "arm_avg": 53.12,
+              "baseline_avg": 82.14,
+              "reduction_pct": 35.34
+            },
+            "metrics": {
+              "hit_at_1": {
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 0.0,
+                "mcnemar_exact_p": 1.0,
+                "raw_deltas": [
+                  0.0,
+                  0.0
+                ]
+              },
+              "hit_at_5": {
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 0.0,
+                "mcnemar_exact_p": 1.0,
+                "raw_deltas": [
+                  0.0,
+                  0.0
+                ]
+              },
+              "mrr_at_5": {
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 0.0,
+                "raw_deltas": [
+                  0.0,
+                  0.0
+                ]
+              },
+              "recall_at_5": {
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 0.0,
+                "raw_deltas": [
+                  0.0,
+                  0.0
+                ]
+              }
+            },
+            "successes_hit5": {
+              "arm": 2,
+              "baseline": 2
+            },
+            "tokens": {
+              "arm_total": 200249,
+              "baseline_total": 301797,
+              "geomean_ratio_arm_over_baseline": 0.837,
+              "geomean_ratio_ci95": [
+                0.453,
+                1.547
+              ],
+              "token_reduction_pct": 33.65
+            },
+            "tool_calls": {
+              "arm_avg": 10.5,
+              "baseline_avg": 13.5,
+              "reduction_pct": 22.22
+            },
+            "tool_output_tokens": {
+              "arm_total": 13183,
+              "baseline_total": 10427,
+              "reduction_pct": -26.43
+            },
+            "vs": "baseline"
+          },
+          "core_bench_l2": {
+            "elapsed": {
+              "arm_avg": 158.49,
+              "baseline_avg": 160.3,
+              "reduction_pct": 1.13
+            },
+            "metrics": {
+              "hit_at_1": {
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "ci95_cluster_source": [
+                  0.0,
+                  0.0
+                ],
+                "delta": 0.0,
+                "mcnemar_exact_p": 1.0,
+                "raw_deltas": [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              "hit_at_5": {
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "ci95_cluster_source": [
+                  0.0,
+                  0.0
+                ],
+                "delta": 0.0,
+                "mcnemar_exact_p": 1.0,
+                "raw_deltas": [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              "mrr_at_5": {
+                "ci95": [
+                  0.0,
+                  0.0
+                ],
+                "ci95_cluster_source": [
+                  0.0,
+                  0.0
+                ],
+                "delta": 0.0,
+                "raw_deltas": [
+                  0.0,
+                  0.0,
+                  0.0
+                ]
+              },
+              "recall_at_5": {
+                "ci95": [
+                  -0.5,
+                  0.0
+                ],
+                "ci95_cluster_source": [
+                  -0.5,
+                  0.0
+                ],
+                "delta": -0.1667,
+                "raw_deltas": [
+                  0.0,
+                  0.0,
+                  -0.5
+                ]
+              }
+            },
+            "successes_hit5": {
+              "arm": 2,
+              "baseline": 2
+            },
+            "tokens": {
+              "arm_total": 899400,
+              "baseline_total": 713315,
+              "geomean_ratio_arm_over_baseline": 1.268,
+              "geomean_ratio_ci95": [
+                0.469,
+                2.248
+              ],
+              "token_reduction_pct": -26.09
+            },
+            "tool_calls": {
+              "arm_avg": 22.67,
+              "baseline_avg": 20.67,
+              "reduction_pct": -9.68
+            },
+            "tool_output_tokens": {
+              "arm_total": 43263,
+              "baseline_total": 27478,
+              "reduction_pct": -57.45
+            },
+            "vs": "baseline"
+          }
+        },
+        "is_primary": true,
+        "overall": {
+          "elapsed": {
+            "arm_avg": 116.34,
+            "baseline_avg": 129.04,
+            "reduction_pct": 9.84
+          },
+          "metrics": {
+            "hit_at_1": {
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "ci95_cluster_source": [
+                0.0,
+                0.0
+              ],
+              "delta": 0.0,
+              "mcnemar_exact_p": 1.0,
+              "raw_deltas": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            "hit_at_5": {
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "ci95_cluster_source": [
+                0.0,
+                0.0
+              ],
+              "delta": 0.0,
+              "mcnemar_exact_p": 1.0,
+              "raw_deltas": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            "mrr_at_5": {
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "ci95_cluster_source": [
+                0.0,
+                0.0
+              ],
+              "delta": 0.0,
+              "raw_deltas": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            "recall_at_5": {
+              "ci95": [
+                -0.3,
+                0.0
+              ],
+              "ci95_cluster_source": [
+                -0.375,
+                0.0
+              ],
+              "delta": -0.1,
+              "raw_deltas": [
+                0.0,
+                0.0,
+                -0.5,
+                0.0,
+                0.0
+              ]
+            }
+          },
+          "successes_hit5": {
+            "arm": 4,
+            "baseline": 4
+          },
+          "tokens": {
+            "arm_total": 1099649,
+            "baseline_total": 1015112,
+            "geomean_ratio_arm_over_baseline": 1.074,
+            "geomean_ratio_ci95": [
+              0.587,
+              1.965
+            ],
+            "token_reduction_pct": -8.33
+          },
+          "tool_calls": {
+            "arm_avg": 17.8,
+            "baseline_avg": 17.8,
+            "reduction_pct": 0.0
+          },
+          "tool_output_tokens": {
+            "arm_total": 56446,
+            "baseline_total": 37905,
+            "reduction_pct": -48.91
+          },
+          "vs": "baseline"
+        }
+      }
+    },
+    "primary_arm": "ast_squeeze_organic",
+    "schema_version": 2
+  },
+  "tasks": [
+    {
+      "arms": {
+        "ast_squeeze_organic": {
+          "ast_squeeze_calls_avg": 5.0,
+          "ast_squeeze_used_rate": 1.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 146.24,
+          "elapsed_sec_total": 146.24,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 0.25
+          },
+          "pass_all_runs": {
+            "hit_at_1": true,
+            "hit_at_5": true,
+            "mrr_at_5": true,
+            "recall_at_5": false
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0223.py\"]}",
+              "ast_squeeze_calls": 5,
+              "ast_squeeze_tools": {
+                "find_callees": 1,
+                "find_callers": 1,
+                "index_repo": 1,
+                "search_symbols": 2
+              },
+              "cost": 0.0,
+              "elapsed_sec": 146.24,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 1.0,
+                "hit_at_5": 1.0,
+                "mrr_at_5": 1.0,
+                "recall_at_5": 0.25
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0223.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6d876929ffekL7Ez2U519SeOq",
+              "skill_loaded": true,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 250880,
+                "cache_write": 0,
+                "input": 25040,
+                "output": 2290,
+                "reasoning": 5356,
+                "steps": 14,
+                "total": 283566
+              },
+              "tool_calls": 27,
+              "tool_counts": {
+                "execute": 5,
+                "shell": 21,
+                "skill": 1
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"code\": \"await tools.opencode.worktree_list()\"}",
+                  "is_error": false,
+                  "output_tokens": 5,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"id\": \"ast-squeeze\"}",
+                  "is_error": false,
+                  "output_tokens": 1268,
+                  "status": "completed",
+                  "tool": "skill"
+                },
+                {
+                  "input_preview": "{\"code\": \"return await search({query: \\\"freeze_time decorator _call_with_time_factory wrapper func parameter\\\", limit: 10});\"}",
+                  "is_error": false,
+                  "output_tokens": 5394,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"command\": \"ls -1 | head -20\"}",
+                  "is_error": false,
+                  "output_tokens": 120,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 59,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 59,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 12,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 686,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 6,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 157,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 16,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 138,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 322,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 76,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 166,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 80,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 103,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 124,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 147,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 56,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"code\": \"return await tools[\\\"ast-squeeze\\\"].index_repo({repo_path: \\\".\\\", force: false, min_free_ram_mb: 256});\"}",
+                  "is_error": false,
+                  "output_tokens": 224,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"code\": \"const [a,b] = await Promise.all([\\n  tools[\\\"ast-squeeze\\\"].search_symbols({query: \\\"_call_with_time_factory\\\", limit: 10, mode: \\",
+                  "is_error": false,
+                  "output_tokens": 1613,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"code\": \"const [callers, callees] = await Promise.all([\\n  tools[\\\"ast-squeeze\\\"].find_callers({symbol_name: \\\"_call_with_time_factory\\\", l",
+                  "is_error": false,
+                  "output_tokens": 807,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 86,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 100,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 34,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 36,
+                  "status": "completed",
+                  "tool": "shell"
+                }
+              ],
+              "tool_output_by_tool": {
+                "execute": 8043,
+                "shell": 2583,
+                "skill": 1268
+              },
+              "tool_output_tokens": 11894,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_multi_traces/core_spulec__freezegun_spulec__freezegun-582__ast_squeeze_organic_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 1.0,
+          "tokens_avg": {
+            "cache_read": 250880.0,
+            "cache_write": 0.0,
+            "input": 25040.0,
+            "output": 2290.0,
+            "reasoning": 5356.0,
+            "total": 283566.0
+          },
+          "tokens_total": {
+            "cache_read": 250880,
+            "cache_write": 0,
+            "input": 25040,
+            "output": 2290,
+            "reasoning": 5356,
+            "total": 283566
+          },
+          "tool_calls_avg": 27.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "execute": 8043,
+            "shell": 2583,
+            "skill": 1268
+          },
+          "tool_output_tokens_avg": 11894.0,
+          "tool_output_tokens_total": 11894
+        },
+        "baseline": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 81.28,
+          "elapsed_sec_total": 81.28,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 0.25
+          },
+          "pass_all_runs": {
+            "hit_at_1": true,
+            "hit_at_5": true,
+            "mrr_at_5": true,
+            "recall_at_5": false
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0223.py\"]}",
+              "ast_squeeze_calls": 0,
+              "ast_squeeze_tools": {},
+              "cost": 0.0,
+              "elapsed_sec": 81.28,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 1.0,
+                "hit_at_5": 1.0,
+                "mrr_at_5": 1.0,
+                "recall_at_5": 0.25
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0223.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6d88a7a0ffeK5q6VCs19l0Fyi",
+              "skill_loaded": false,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 120832,
+                "cache_write": 0,
+                "input": 21827,
+                "output": 1580,
+                "reasoning": 2291,
+                "steps": 13,
+                "total": 146530
+              },
+              "tool_calls": 17,
+              "tool_counts": {
+                "shell": 17
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"command\": \"ls\"}",
+                  "is_error": false,
+                  "output_tokens": 1366,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"find . -maxdepth 3 -type f -name '*.py' | head -30\"}",
+                  "is_error": false,
+                  "output_tokens": 210,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 6,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 18,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 6,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 53,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 16,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 157,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 86,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 80,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 114,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 359,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 335,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 125,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 36,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 26,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_spulec__freezegun_spulec__freezeg",
+                  "is_error": false,
+                  "output_tokens": 100,
+                  "status": "completed",
+                  "tool": "shell"
+                }
+              ],
+              "tool_output_by_tool": {
+                "shell": 3093
+              },
+              "tool_output_tokens": 3093,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_multi_traces/core_spulec__freezegun_spulec__freezegun-582__baseline_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 0.0,
+          "tokens_avg": {
+            "cache_read": 120832.0,
+            "cache_write": 0.0,
+            "input": 21827.0,
+            "output": 1580.0,
+            "reasoning": 2291.0,
+            "total": 146530.0
+          },
+          "tokens_total": {
+            "cache_read": 120832,
+            "cache_write": 0,
+            "input": 21827,
+            "output": 1580,
+            "reasoning": 2291,
+            "total": 146530
+          },
+          "tool_calls_avg": 17.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "shell": 3093
+          },
+          "tool_output_tokens_avg": 3093.0,
+          "tool_output_tokens_total": 3093
+        }
+      },
+      "ast_squeeze_index_seconds_avg": {
+        "ast_squeeze_organic": 0.225,
+        "baseline": 0.0
+      },
+      "corpus_files": 227,
+      "dataset": "core_bench_l2",
+      "detail": "227 corpus documents",
+      "gold_files": [
+        "doc_0064.py",
+        "doc_0223.py",
+        "doc_0224.py",
+        "doc_0225.py"
+      ],
+      "query": "freezegun 1.5.4 crashes if parametrized argument is called \"func\"\nLikely introduced by this commit: https://github.com/spulec/freezegun/commit/10c93f2d6c98f82e54470b05144cd0f17d3e1b46\n\nReproducer:\n\n```python\nimport datetime\nimport freezegun\nimport pytest\n\n@pytest.mark.parametrize(\"func\", (\"a\", \"b\"))\n@freezegun.freeze_time(datetime.datetime.now())\ndef test_freezegun_crashes(func):\n    print(func)\n\n@pytest.mark.parametrize(\"arg\", (\"a\", \"b\"))\n@freezegun.freeze_time(datetime.datetime.now())\ndef test_freezegun_does_not_crash(arg):\n    print(arg)\n```\n\nIf a test has an argument called `func`, pytest will crash:\n\n```\nitem = <Function test_freezegun_crashes[a]>\n\n    @pytest.hookimpl(wrapper=True, tryfirst=True)\n    def pytest_runtest_call(item):\n>       result = yield\n\n/path/to/venv/lib/python3.11/site-packages/pytestqt/plugin.py:189: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nargs = (), kwargs = {'func': 'a'}, time_factory = <freezegun.api.FrozenDateTimeFactory object at 0x727db48800d0>\n\n    @functools.wraps(func)\n    def wrapper(*args: \"P.args\", **kwargs: \"P.kwargs\") -> T:\n        with self as time_factory:\n>           return self._call_with_time_factory(time_factory, func, *args, **kwargs)\nE           TypeError: _freeze_time._call_with_time_factory() got multiple values for argument 'func'\n```",
+      "query_id": "spulec__freezegun-582",
+      "source": "SWE-bench-Live/spulec__freezegun",
+      "task_id": "core_spulec__freezegun_spulec__freezegun-582"
+    },
+    {
+      "arms": {
+        "ast_squeeze_organic": {
+          "ast_squeeze_calls_avg": 15.0,
+          "ast_squeeze_used_rate": 1.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 127.62,
+          "elapsed_sec_total": 127.62,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 0.0,
+            "hit_at_5": 0.0,
+            "mrr_at_5": 0.0,
+            "recall_at_5": 0.0
+          },
+          "pass_all_runs": {
+            "hit_at_1": false,
+            "hit_at_5": false,
+            "mrr_at_5": false,
+            "recall_at_5": false
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0173.py\", \"doc_0172.py\", \"doc_0200.py\"]}",
+              "ast_squeeze_calls": 15,
+              "ast_squeeze_tools": {
+                "get_symbol_body": 9,
+                "index_repo": 1,
+                "read": 1,
+                "search_symbols": 4
+              },
+              "cost": 0.0,
+              "elapsed_sec": 127.62,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 0.0,
+                "hit_at_5": 0.0,
+                "mrr_at_5": 0.0,
+                "recall_at_5": 0.0
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0173.py",
+                "doc_0172.py",
+                "doc_0200.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6d852c89ffe6SDiIqxjOBtM3Z",
+              "skill_loaded": true,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 133632,
+                "cache_write": 0,
+                "input": 33244,
+                "output": 1220,
+                "reasoning": 5256,
+                "steps": 9,
+                "total": 173352
+              },
+              "tool_calls": 16,
+              "tool_counts": {
+                "execute": 7,
+                "grep": 4,
+                "read": 4,
+                "skill": 1
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"id\": \"ast-squeeze\"}",
+                  "is_error": false,
+                  "output_tokens": 1268,
+                  "status": "completed",
+                  "tool": "skill"
+                },
+                {
+                  "input_preview": "{\"code\": \"await tools[\\\"ast-squeeze\\\"].index_repo({});\"}",
+                  "is_error": false,
+                  "output_tokens": 224,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"code\": \"await tools[\\\"ast-squeeze\\\"].search_symbols({query: \\\"parse query url resolve gitingest host\\\", limit: 10, mode: \\\"lexical\\\"});\"}",
+                  "is_error": false,
+                  "output_tokens": 1749,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"pattern\": \"gitingest\\\\.com\"}",
+                  "is_error": false,
+                  "output_tokens": 777,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"code\": \"const [parseRepo, validateHost, tryDomains, testWithoutHost, testUnsupported] = await Promise.all([\\n  tools[\\\"ast-squeeze\\\"].get_",
+                  "is_error": false,
+                  "output_tokens": 2476,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"code\": \"await tools[\\\"ast-squeeze\\\"].search_symbols({query: \\\"parse_query function\\\", limit: 10, mode: \\\"lexical\\\"});\"}",
+                  "is_error": false,
+                  "output_tokens": 645,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"pattern\": \"KNOWN_GIT_HOSTS\"}",
+                  "is_error": false,
+                  "output_tokens": 396,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"code\": \"const [pq, known, cfg] = await Promise.all([\\n  tools[\\\"ast-squeeze\\\"].get_symbol_body({qualified_name: \\\"parse_query\\\", file_path",
+                  "is_error": false,
+                  "output_tokens": 1085,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_cyclotruc__gitinge",
+                  "is_error": false,
+                  "output_tokens": 715,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_cyclotruc__gitinge",
+                  "is_error": false,
+                  "output_tokens": 160,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"code\": \"const [pq172, hosts, t200, t221, t216] = await Promise.all([\\n  tools[\\\"ast-squeeze\\\"].get_symbol_body({qualified_name: \\\"parse_qu",
+                  "is_error": false,
+                  "output_tokens": 69,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_cyclotruc__gitinge",
+                  "is_error": false,
+                  "output_tokens": 766,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_cyclotruc__gitinge",
+                  "is_error": false,
+                  "output_tokens": 141,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"pattern\": \"def test_parse_query|async def test_parse_query|def test_parse_url\"}",
+                  "is_error": false,
+                  "output_tokens": 4879,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"code\": \"await tools[\\\"ast-squeeze\\\"].search_symbols({query: \\\"test parse gitingest url\\\", limit: 10, mode: \\\"lexical\\\"});\"}",
+                  "is_error": false,
+                  "output_tokens": 1468,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"pattern\": \"gitingest|GITINGEST\"}",
+                  "is_error": false,
+                  "output_tokens": 5142,
+                  "status": "completed",
+                  "tool": "grep"
+                }
+              ],
+              "tool_output_by_tool": {
+                "execute": 7716,
+                "grep": 11194,
+                "read": 1782,
+                "skill": 1268
+              },
+              "tool_output_tokens": 21960,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_multi_traces/core_cyclotruc__gitingest_cyclotruc__gitingest-134__ast_squeeze_organic_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 1.0,
+          "tokens_avg": {
+            "cache_read": 133632.0,
+            "cache_write": 0.0,
+            "input": 33244.0,
+            "output": 1220.0,
+            "reasoning": 5256.0,
+            "total": 173352.0
+          },
+          "tokens_total": {
+            "cache_read": 133632,
+            "cache_write": 0,
+            "input": 33244,
+            "output": 1220,
+            "reasoning": 5256,
+            "total": 173352
+          },
+          "tool_calls_avg": 16.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "execute": 7716,
+            "grep": 11194,
+            "read": 1782,
+            "skill": 1268
+          },
+          "tool_output_tokens_avg": 21960.0,
+          "tool_output_tokens_total": 21960
+        },
+        "baseline": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 177.14,
+          "elapsed_sec_total": 177.14,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 0.0,
+            "hit_at_5": 0.0,
+            "mrr_at_5": 0.0,
+            "recall_at_5": 0.0
+          },
+          "pass_all_runs": {
+            "hit_at_1": false,
+            "hit_at_5": false,
+            "mrr_at_5": false,
+            "recall_at_5": false
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0173.py\", \"doc_0203.py\", \"doc_0286.py\", \"doc_0298.py\"]}",
+              "ast_squeeze_calls": 0,
+              "ast_squeeze_tools": {},
+              "cost": 0.0,
+              "elapsed_sec": 177.14,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 0.0,
+                "hit_at_5": 0.0,
+                "mrr_at_5": 0.0,
+                "recall_at_5": 0.0
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0173.py",
+                "doc_0203.py",
+                "doc_0286.py",
+                "doc_0298.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6d8339edffexf8EbUZQX8j3gG",
+              "skill_loaded": false,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 330240,
+                "cache_write": 0,
+                "input": 30677,
+                "output": 2168,
+                "reasoning": 6854,
+                "steps": 15,
+                "total": 369939
+              },
+              "tool_calls": 27,
+              "tool_counts": {
+                "glob": 1,
+                "grep": 7,
+                "shell": 19
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"pattern\": \"**/doc_*.py\"}",
+                  "is_error": false,
+                  "output_tokens": 7220,
+                  "status": "completed",
+                  "tool": "glob"
+                },
+                {
+                  "input_preview": "{\"include\": \"doc_*.py\", \"pattern\": \"gitingest\\\\.com|gitingest\\\\.com/\"}",
+                  "is_error": false,
+                  "output_tokens": 757,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"doc_*.py\", \"pattern\": \"def .*parse.*url|resolve.*url|extract.*url|normalize.*url\"}",
+                  "is_error": false,
+                  "output_tokens": 1951,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,120p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest",
+                  "is_error": false,
+                  "output_tokens": 141,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,160p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest",
+                  "is_error": false,
+                  "output_tokens": 625,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,120p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest",
+                  "is_error": false,
+                  "output_tokens": 133,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,160p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest",
+                  "is_error": false,
+                  "output_tokens": 553,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"include\": \"doc_*.py\", \"pattern\": \"def _parse_repo_source|async def _parse_repo_source\"}",
+                  "is_error": false,
+                  "output_tokens": 98,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"doc_*.py\", \"pattern\": \"gitingest\\\\.com.*replace|replace\\\\(\\\"gitingest\\\\.com\\\"|startswith\\\\(\\\"gitingest\\\\.com\\\"\\\\)\"}",
+                  "is_error": false,
+                  "output_tokens": 3,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"doc_*.py\", \"pattern\": \"def parse_query|def parse_remote_repo|def _parse_remote_repo\"}",
+                  "is_error": false,
+                  "output_tokens": 251,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,220p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest",
+                  "is_error": false,
+                  "output_tokens": 690,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,220p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest",
+                  "is_error": false,
+                  "output_tokens": 500,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,220p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest",
+                  "is_error": false,
+                  "output_tokens": 479,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"include\": \"doc_*.py\", \"pattern\": \"KNOWN_GIT_HOSTS|try_domains_for_user_and_repo|_validate_host\"}",
+                  "is_error": false,
+                  "output_tokens": 546,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,80p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_",
+                  "is_error": false,
+                  "output_tokens": 87,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,80p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_",
+                  "is_error": false,
+                  "output_tokens": 56,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,120p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest",
+                  "is_error": false,
+                  "output_tokens": 177,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"include\": \"doc_*.py\", \"pattern\": \"def ingest\\\\(|from .*parse_query|import parse_query\"}",
+                  "is_error": false,
+                  "output_tokens": 1317,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,120p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest",
+                  "is_error": false,
+                  "output_tokens": 37,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,120p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest",
+                  "is_error": false,
+                  "output_tokens": 94,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,160p' /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest",
+                  "is_error": false,
+                  "output_tokens": 40,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_cyclotruc__g",
+                  "is_error": false,
+                  "output_tokens": 60,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_cyclotruc__g",
+                  "is_error": false,
+                  "output_tokens": 125,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_cyclotruc__g",
+                  "is_error": false,
+                  "output_tokens": 92,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_cyclotruc__g",
+                  "is_error": false,
+                  "output_tokens": 87,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_cyclotruc__g",
+                  "is_error": false,
+                  "output_tokens": 8,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_cyclotruc__gitingest_cyclotruc__g",
+                  "is_error": false,
+                  "output_tokens": 139,
+                  "status": "completed",
+                  "tool": "shell"
+                }
+              ],
+              "tool_output_by_tool": {
+                "glob": 7220,
+                "grep": 4923,
+                "shell": 4123
+              },
+              "tool_output_tokens": 16266,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_multi_traces/core_cyclotruc__gitingest_cyclotruc__gitingest-134__baseline_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 0.0,
+          "tokens_avg": {
+            "cache_read": 330240.0,
+            "cache_write": 0.0,
+            "input": 30677.0,
+            "output": 2168.0,
+            "reasoning": 6854.0,
+            "total": 369939.0
+          },
+          "tokens_total": {
+            "cache_read": 330240,
+            "cache_write": 0,
+            "input": 30677,
+            "output": 2168,
+            "reasoning": 6854,
+            "total": 369939
+          },
+          "tool_calls_avg": 27.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "glob": 7220,
+            "grep": 4923,
+            "shell": 4123
+          },
+          "tool_output_tokens_avg": 16266.0,
+          "tool_output_tokens_total": 16266
+        }
+      },
+      "ast_squeeze_index_seconds_avg": {
+        "ast_squeeze_organic": 0.324,
+        "baseline": 0.0
+      },
+      "corpus_files": 331,
+      "dataset": "core_bench_l2",
+      "detail": "331 corpus documents",
+      "gold_files": [
+        "doc_0171.py"
+      ],
+      "query": "bug: gitingest fails to resolve urls starting with \"gitingest.com\"\nOk so this one might sound a bit weird but from looking at the logs of gitingest.com I noticed many people were copy/pasting the gitingest URL into the input form for whatever reason\r\n\r\nAnd I think there's no good reason to not try to resolve those URLs since they probably came from a valid git host first\r\n\r\nThe fix should be very simple and I'm leaving this one on purpose for a contributor who would like to get started!\r\n\r\n1 - Create a testcase \r\n2 - Check it fails\r\n3 - Implement the changes\r\n4 - submit a PR\r\n\r\nDo not hesitate to ask if you want to take a stab at this and need any help onboarding the codebase",
+      "query_id": "cyclotruc__gitingest-134",
+      "source": "SWE-bench-Live/cyclotruc__gitingest",
+      "task_id": "core_cyclotruc__gitingest_cyclotruc__gitingest-134"
+    },
+    {
+      "arms": {
+        "ast_squeeze_organic": {
+          "ast_squeeze_calls_avg": 8.0,
+          "ast_squeeze_used_rate": 1.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 201.62,
+          "elapsed_sec_total": 201.62,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 0.5
+          },
+          "pass_all_runs": {
+            "hit_at_1": true,
+            "hit_at_5": true,
+            "mrr_at_5": true,
+            "recall_at_5": false
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0054.py\"]}",
+              "ast_squeeze_calls": 8,
+              "ast_squeeze_tools": {
+                "get_symbol_body": 4,
+                "index_repo": 1,
+                "search_symbols": 3
+              },
+              "cost": 0.0,
+              "elapsed_sec": 201.62,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 1.0,
+                "hit_at_5": 1.0,
+                "mrr_at_5": 1.0,
+                "recall_at_5": 0.5
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0054.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6d7d1fd8ffejj7UALZVazQ2mm",
+              "skill_loaded": true,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 401920,
+                "cache_write": 0,
+                "input": 31318,
+                "output": 2264,
+                "reasoning": 6980,
+                "steps": 23,
+                "total": 442482
+              },
+              "tool_calls": 25,
+              "tool_counts": {
+                "execute": 4,
+                "shell": 20,
+                "skill": 1
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"id\": \"ast-squeeze\"}",
+                  "is_error": false,
+                  "output_tokens": 1268,
+                  "status": "completed",
+                  "tool": "skill"
+                },
+                {
+                  "input_preview": "{\"command\": \"ls -la | head -30\"}",
+                  "is_error": false,
+                  "output_tokens": 878,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"code\": \"await tools[\\\"ast-squeeze\\\"].index_repo({})\"}",
+                  "is_error": false,
+                  "output_tokens": 224,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"code\": \"await tools[\\\"ast-squeeze\\\"].search_symbols({query: \\\"form submit action button formaction\\\", limit: 10, mode: \\\"lexical\\\"})\"}",
+                  "is_error": false,
+                  "output_tokens": 1372,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 8,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"code\": \"await Promise.allSettled([\\n  tools[\\\"ast-squeeze\\\"].get_symbol_body({qualified_name: \\\"get_request_kwargs\\\", context_lines: 2, ma",
+                  "is_error": false,
+                  "output_tokens": 2766,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"code\": \"await Promise.allSettled([\\n  tools[\\\"ast-squeeze\\\"].get_symbol_body({qualified_name: \\\"choose_submit\\\", context_lines: 2, max_lin",
+                  "is_error": false,
+                  "output_tokens": 1210,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 121,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 8,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 276,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 10,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 20,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 52,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 4,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 13,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 20,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 263,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 16,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 94,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 20,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 254,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 15,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 128,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 211,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 158,
+                  "status": "completed",
+                  "tool": "shell"
+                }
+              ],
+              "tool_output_by_tool": {
+                "execute": 5572,
+                "shell": 2569,
+                "skill": 1268
+              },
+              "tool_output_tokens": 9409,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_multi_traces/core_MechanicalSoup__MechanicalSoup_MechanicalSoup__MechanicalSoup-455__ast_squeeze_organic_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 1.0,
+          "tokens_avg": {
+            "cache_read": 401920.0,
+            "cache_write": 0.0,
+            "input": 31318.0,
+            "output": 2264.0,
+            "reasoning": 6980.0,
+            "total": 442482.0
+          },
+          "tokens_total": {
+            "cache_read": 401920,
+            "cache_write": 0,
+            "input": 31318,
+            "output": 2264,
+            "reasoning": 6980,
+            "total": 442482
+          },
+          "tool_calls_avg": 25.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "execute": 5572,
+            "shell": 2569,
+            "skill": 1268
+          },
+          "tool_output_tokens_avg": 9409.0,
+          "tool_output_tokens_total": 9409
+        },
+        "baseline": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 222.49,
+          "elapsed_sec_total": 222.49,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0
+          },
+          "pass_all_runs": {
+            "hit_at_1": true,
+            "hit_at_5": true,
+            "mrr_at_5": true,
+            "recall_at_5": true
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0054.py\", \"doc_0078.py\"]}",
+              "ast_squeeze_calls": 0,
+              "ast_squeeze_tools": {},
+              "cost": 0.0,
+              "elapsed_sec": 222.49,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 1.0,
+                "hit_at_5": 1.0,
+                "mrr_at_5": 1.0,
+                "recall_at_5": 1.0
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0054.py",
+                "doc_0078.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6d8085ebffeHvSBQqe65sQj1i",
+              "skill_loaded": false,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 164864,
+                "cache_write": 0,
+                "input": 20761,
+                "output": 1302,
+                "reasoning": 9919,
+                "steps": 11,
+                "total": 196846
+              },
+              "tool_calls": 18,
+              "tool_counts": {
+                "grep": 2,
+                "shell": 16
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"submit_selected|choose_submit|form.*action|action.*form\"}",
+                  "is_error": false,
+                  "output_tokens": 5190,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"pattern\": \"formaction\"}",
+                  "is_error": false,
+                  "output_tokens": 3,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"command\": \"ls -1 | head -40\"}",
+                  "is_error": false,
+                  "output_tokens": 240,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,120p' doc_0054.py\"}",
+                  "is_error": false,
+                  "output_tokens": 815,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,160p' doc_0057.py\"}",
+                  "is_error": false,
+                  "output_tokens": 270,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,160p' doc_0078.py\"}",
+                  "is_error": false,
+                  "output_tokens": 543,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sed -n '1,160p' doc_0100.py\"}",
+                  "is_error": false,
+                  "output_tokens": 254,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 60,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 211,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 8,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 52,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 263,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 4,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 4,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 50,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 128,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 16,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/core_MechanicalSoup__MechanicalSoup_Me",
+                  "is_error": false,
+                  "output_tokens": 8,
+                  "status": "completed",
+                  "tool": "shell"
+                }
+              ],
+              "tool_output_by_tool": {
+                "grep": 5193,
+                "shell": 2926
+              },
+              "tool_output_tokens": 8119,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_multi_traces/core_MechanicalSoup__MechanicalSoup_MechanicalSoup__MechanicalSoup-455__baseline_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 0.0,
+          "tokens_avg": {
+            "cache_read": 164864.0,
+            "cache_write": 0.0,
+            "input": 20761.0,
+            "output": 1302.0,
+            "reasoning": 9919.0,
+            "total": 196846.0
+          },
+          "tokens_total": {
+            "cache_read": 164864,
+            "cache_write": 0,
+            "input": 20761,
+            "output": 1302,
+            "reasoning": 9919,
+            "total": 196846
+          },
+          "tool_calls_avg": 18.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "grep": 5193,
+            "shell": 2926
+          },
+          "tool_output_tokens_avg": 8119.0,
+          "tool_output_tokens_total": 8119
+        }
+      },
+      "ast_squeeze_index_seconds_avg": {
+        "ast_squeeze_organic": 0.241,
+        "baseline": 0.0
+      },
+      "corpus_files": 232,
+      "dataset": "core_bench_l2",
+      "detail": "232 corpus documents",
+      "gold_files": [
+        "doc_0054.py",
+        "doc_0078.py"
+      ],
+      "query": "[BUG] Browser does not follow `formaction` URLs found in buttons inside forms\nAs per the [w3/MDN docs](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/button#formaction), browsers should use the URL found in the `formaction` element in buttons nested inside forms as opposed to the `action` element in said forms.\n\nFor a repro -- check the test in #455",
+      "query_id": "MechanicalSoup__MechanicalSoup-455",
+      "source": "SWE-bench-Live/MechanicalSoup__MechanicalSoup",
+      "task_id": "core_MechanicalSoup__MechanicalSoup_MechanicalSoup__MechanicalSoup-455"
+    },
+    {
+      "arms": {
+        "ast_squeeze_organic": {
+          "ast_squeeze_calls_avg": 3.0,
+          "ast_squeeze_used_rate": 1.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 38.11,
+          "elapsed_sec_total": 38.11,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0
+          },
+          "pass_all_runs": {
+            "hit_at_1": true,
+            "hit_at_5": true,
+            "mrr_at_5": true,
+            "recall_at_5": true
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0099.py\"]}",
+              "ast_squeeze_calls": 3,
+              "ast_squeeze_tools": {
+                "get_symbol_body": 1,
+                "search_symbols": 2
+              },
+              "cost": 0.0,
+              "elapsed_sec": 38.11,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 1.0,
+                "hit_at_5": 1.0,
+                "mrr_at_5": 1.0,
+                "recall_at_5": 1.0
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0099.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6d7a0af9ffeaLmF1SF4VY0Abk",
+              "skill_loaded": false,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 69632,
+                "cache_write": 0,
+                "input": 18728,
+                "output": 358,
+                "reasoning": 1196,
+                "steps": 6,
+                "total": 89914
+              },
+              "tool_calls": 7,
+              "tool_counts": {
+                "execute": 4,
+                "grep": 3
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"code\": \"await (async () => {\\n  const r = await search({ namespace: \\\"ast-squeeze\\\" });\\n  return r;\\n})()\"}",
+                  "is_error": false,
+                  "output_tokens": 3343,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"code\": \"await (async () => {\\n  const r = await search({ query: \\\"search_symbols\\\", namespace: \\\"ast-squeeze\\\" });\\n  return r;\\n})()\"}",
+                  "is_error": false,
+                  "output_tokens": 2542,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"code\": \"await (async () => {\\n  const [q1, q2] = await Promise.allSettled([\\n    tools[\\\"ast-squeeze\\\"].search_symbols({ query: \\\"sort tok",
+                  "is_error": false,
+                  "output_tokens": 2316,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"code\": \"await (async () => {\\n  const body = await tools[\\\"ast-squeeze\\\"].get_symbol_body({ qualified_name: \\\"_process_and_sort\\\", max_lin",
+                  "is_error": false,
+                  "output_tokens": 215,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"key\\\\s*=\\\\s*lambda\"}",
+                  "is_error": false,
+                  "output_tokens": 3,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"\\\\b(sorted|sort)\\\\(\"}",
+                  "is_error": false,
+                  "output_tokens": 85,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"caseSensitive\": false, \"include\": \"*.py\", \"pattern\": \"sort\"}",
+                  "is_error": false,
+                  "output_tokens": 142,
+                  "status": "completed",
+                  "tool": "grep"
+                }
+              ],
+              "tool_output_by_tool": {
+                "execute": 8416,
+                "grep": 230
+              },
+              "tool_output_tokens": 8646,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_multi_traces/coir_cosqa_q20105__ast_squeeze_organic_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 0.0,
+          "tokens_avg": {
+            "cache_read": 69632.0,
+            "cache_write": 0.0,
+            "input": 18728.0,
+            "output": 358.0,
+            "reasoning": 1196.0,
+            "total": 89914.0
+          },
+          "tokens_total": {
+            "cache_read": 69632,
+            "cache_write": 0,
+            "input": 18728,
+            "output": 358,
+            "reasoning": 1196,
+            "total": 89914
+          },
+          "tool_calls_avg": 7.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "execute": 8416,
+            "grep": 230
+          },
+          "tool_output_tokens_avg": 8646.0,
+          "tool_output_tokens_total": 8646
+        },
+        "baseline": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 35.76,
+          "elapsed_sec_total": 35.76,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0
+          },
+          "pass_all_runs": {
+            "hit_at_1": true,
+            "hit_at_5": true,
+            "mrr_at_5": true,
+            "recall_at_5": true
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0099.py\"]}",
+              "ast_squeeze_calls": 0,
+              "ast_squeeze_tools": {},
+              "cost": 0.0,
+              "elapsed_sec": 35.76,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 1.0,
+                "hit_at_5": 1.0,
+                "mrr_at_5": 1.0,
+                "recall_at_5": 1.0
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0099.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6d797636ffevaBBz41eAIMI7q",
+              "skill_loaded": false,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 41472,
+                "cache_write": 0,
+                "input": 15062,
+                "output": 527,
+                "reasoning": 1046,
+                "steps": 7,
+                "total": 58107
+              },
+              "tool_calls": 8,
+              "tool_counts": {
+                "grep": 2,
+                "shell": 6
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"path\": \".\", \"pattern\": \"token\"}",
+                  "is_error": false,
+                  "output_tokens": 557,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \".\", \"pattern\": \"sort\"}",
+                  "is_error": false,
+                  "output_tokens": 138,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"command\": \"ls -1 | head -20\"}",
+                  "is_error": false,
+                  "output_tokens": 120,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20105/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 19,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20105/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 36,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20105/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 54,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20105/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 79,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20105/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 176,
+                  "status": "completed",
+                  "tool": "shell"
+                }
+              ],
+              "tool_output_by_tool": {
+                "grep": 695,
+                "shell": 484
+              },
+              "tool_output_tokens": 1179,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_multi_traces/coir_cosqa_q20105__baseline_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 0.0,
+          "tokens_avg": {
+            "cache_read": 41472.0,
+            "cache_write": 0.0,
+            "input": 15062.0,
+            "output": 527.0,
+            "reasoning": 1046.0,
+            "total": 58107.0
+          },
+          "tokens_total": {
+            "cache_read": 41472,
+            "cache_write": 0,
+            "input": 15062,
+            "output": 527,
+            "reasoning": 1046,
+            "total": 58107
+          },
+          "tool_calls_avg": 8.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "grep": 695,
+            "shell": 484
+          },
+          "tool_output_tokens_avg": 1179.0,
+          "tool_output_tokens_total": 1179
+        }
+      },
+      "ast_squeeze_index_seconds_avg": {
+        "ast_squeeze_organic": 0.241,
+        "baseline": 0.0
+      },
+      "corpus_files": 192,
+      "dataset": "coir_cosqa",
+      "detail": "192 corpus documents (190 deterministic decoys)",
+      "gold_files": [
+        "doc_0099.py"
+      ],
+      "query": "sort by a token in string python",
+      "query_id": "q20105",
+      "source": "CoIR-Retrieval/cosqa",
+      "task_id": "coir_cosqa_q20105"
+    },
+    {
+      "arms": {
+        "ast_squeeze_organic": {
+          "ast_squeeze_calls_avg": 3.0,
+          "ast_squeeze_used_rate": 1.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 68.12,
+          "elapsed_sec_total": 68.12,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0
+          },
+          "pass_all_runs": {
+            "hit_at_1": true,
+            "hit_at_5": true,
+            "mrr_at_5": true,
+            "recall_at_5": true
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0041.py\"]}",
+              "ast_squeeze_calls": 3,
+              "ast_squeeze_tools": {
+                "index_repo": 1,
+                "search_symbols": 2
+              },
+              "cost": 0.0,
+              "elapsed_sec": 68.12,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 1.0,
+                "hit_at_5": 1.0,
+                "mrr_at_5": 1.0,
+                "recall_at_5": 1.0
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0041.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6d76f3b6ffex5n8R8hNW3BfGA",
+              "skill_loaded": true,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 95232,
+                "cache_write": 0,
+                "input": 12267,
+                "output": 930,
+                "reasoning": 1906,
+                "steps": 9,
+                "total": 110335
+              },
+              "tool_calls": 14,
+              "tool_counts": {
+                "execute": 3,
+                "grep": 2,
+                "shell": 8,
+                "skill": 1
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"id\": \"ast-squeeze\"}",
+                  "is_error": false,
+                  "output_tokens": 1256,
+                  "status": "completed",
+                  "tool": "skill"
+                },
+                {
+                  "input_preview": "{\"command\": \"ls | head -20\"}",
+                  "is_error": false,
+                  "output_tokens": 120,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"code\": \"await tools[\\\"ast-squeeze\\\"].index_repo({ repo_path: \\\"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agenti",
+                  "is_error": false,
+                  "output_tokens": 212,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"pattern\": \"check.*(read.?only|writable)|file.*readonly\"}",
+                  "is_error": false,
+                  "output_tokens": 3,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"pattern\": \"\\\\breadonly\\\\b|read_only|is_readonly|os\\\\.access|stat\\\\.S_IW\"}",
+                  "is_error": false,
+                  "output_tokens": 90,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"code\": \"await tools[\\\"ast-squeeze\\\"].search_symbols({ query: \\\"check file readonly read only permission\\\", limit: 10, mode: \\\"lexical\\\" })",
+                  "is_error": false,
+                  "output_tokens": 1374,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/ast_squeeze_organic_",
+                  "is_error": false,
+                  "output_tokens": 34,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/ast_squeeze_organic_",
+                  "is_error": false,
+                  "output_tokens": 3,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"code\": \"await tools[\\\"ast-squeeze\\\"].search_symbols({ query: \\\"file writable permission access write\\\", limit: 10, mode: \\\"lexical\\\" });\"}",
+                  "is_error": false,
+                  "output_tokens": 1280,
+                  "status": "completed",
+                  "tool": "execute"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/ast_squeeze_organic_",
+                  "is_error": false,
+                  "output_tokens": 39,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/ast_squeeze_organic_",
+                  "is_error": false,
+                  "output_tokens": 49,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/ast_squeeze_organic_",
+                  "is_error": false,
+                  "output_tokens": 30,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/ast_squeeze_organic_",
+                  "is_error": false,
+                  "output_tokens": 44,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/ast_squeeze_organic_",
+                  "is_error": false,
+                  "output_tokens": 3,
+                  "status": "completed",
+                  "tool": "shell"
+                }
+              ],
+              "tool_output_by_tool": {
+                "execute": 2866,
+                "grep": 93,
+                "shell": 322,
+                "skill": 1256
+              },
+              "tool_output_tokens": 4537,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_multi_traces/coir_cosqa_q20106__ast_squeeze_organic_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 1.0,
+          "tokens_avg": {
+            "cache_read": 95232.0,
+            "cache_write": 0.0,
+            "input": 12267.0,
+            "output": 930.0,
+            "reasoning": 1906.0,
+            "total": 110335.0
+          },
+          "tokens_total": {
+            "cache_read": 95232,
+            "cache_write": 0,
+            "input": 12267,
+            "output": 930,
+            "reasoning": 1906,
+            "total": 110335
+          },
+          "tool_calls_avg": 14.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "execute": 2866,
+            "grep": 93,
+            "shell": 322,
+            "skill": 1256
+          },
+          "tool_output_tokens_avg": 4537.0,
+          "tool_output_tokens_total": 4537
+        },
+        "baseline": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 128.53,
+          "elapsed_sec_total": 128.53,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0
+          },
+          "pass_all_runs": {
+            "hit_at_1": true,
+            "hit_at_5": true,
+            "mrr_at_5": true,
+            "recall_at_5": true
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0041.py\"]}",
+              "ast_squeeze_calls": 0,
+              "ast_squeeze_tools": {},
+              "cost": 0.0,
+              "elapsed_sec": 128.53,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 1.0,
+                "hit_at_5": 1.0,
+                "mrr_at_5": 1.0,
+                "recall_at_5": 1.0
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0041.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d6d78ea6fffe6m7Muz2PP2tel0",
+              "skill_loaded": false,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 214016,
+                "cache_write": 0,
+                "input": 24411,
+                "output": 1525,
+                "reasoning": 3738,
+                "steps": 15,
+                "total": 243690
+              },
+              "tool_calls": 19,
+              "tool_counts": {
+                "glob": 1,
+                "grep": 8,
+                "read": 1,
+                "shell": 9
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"pattern\": \"**/doc_*.py\"}",
+                  "is_error": false,
+                  "output_tokens": 6020,
+                  "status": "completed",
+                  "tool": "glob"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"readonly|os\\\\.access|S_IWUSR|stat\\\\.S_IWRITE|file.*read.?only\"}",
+                  "is_error": false,
+                  "output_tokens": 86,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"command\": \"ls -1 | head -30\"}",
+                  "is_error": false,
+                  "output_tokens": 180,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/baseline_r0/repo/doc_0041.",
+                  "is_error": false,
+                  "output_tokens": 109,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"os\\\\.W_OK|writable|writeable|is_readonly|read_only|S_IW|chmod|stat\\\\(|os\\\\.stat\"}",
+                  "is_error": false,
+                  "output_tokens": 109,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"access\\\\(\"}",
+                  "is_error": false,
+                  "output_tokens": 86,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"readonly|read-only|read only\"}",
+                  "is_error": false,
+                  "output_tokens": 3,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"S_IW|S_IMODE|st_mode|write.*permission|permission.*write\"}",
+                  "is_error": false,
+                  "output_tokens": 85,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 6,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"permission|mode|oct\\\\(\"}",
+                  "is_error": false,
+                  "output_tokens": 345,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"FILE_ATTRIBUTE|S_IREAD|S_IWRITE|readonly_bit|os\\\\.chmod|open\\\\(.*'a'|open\\\\(.*\\\"a\\\"\"}",
+                  "is_error": false,
+                  "output_tokens": 161,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"def is_|os\\\\.path\\\\.isfile|os\\\\.path\\\\.exists|os\\\\.access\"}",
+                  "is_error": false,
+                  "output_tokens": 752,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 8,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 12,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 94,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 59,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 90,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 887,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"cd /private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-37w43ks4/coir_cosqa_q20106/baseline_r0/repo && ",
+                  "is_error": false,
+                  "output_tokens": 156,
+                  "status": "completed",
+                  "tool": "shell"
+                }
+              ],
+              "tool_output_by_tool": {
+                "glob": 6020,
+                "grep": 1627,
+                "read": 109,
+                "shell": 1492
+              },
+              "tool_output_tokens": 9248,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_iceman_multi_traces/coir_cosqa_q20106__baseline_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 0.0,
+          "tokens_avg": {
+            "cache_read": 214016.0,
+            "cache_write": 0.0,
+            "input": 24411.0,
+            "output": 1525.0,
+            "reasoning": 3738.0,
+            "total": 243690.0
+          },
+          "tokens_total": {
+            "cache_read": 214016,
+            "cache_write": 0,
+            "input": 24411,
+            "output": 1525,
+            "reasoning": 3738,
+            "total": 243690
+          },
+          "tool_calls_avg": 19.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "glob": 6020,
+            "grep": 1627,
+            "read": 109,
+            "shell": 1492
+          },
+          "tool_output_tokens_avg": 9248.0,
+          "tool_output_tokens_total": 9248
+        }
+      },
+      "ast_squeeze_index_seconds_avg": {
+        "ast_squeeze_organic": 0.172,
+        "baseline": 0.0
+      },
+      "corpus_files": 192,
+      "dataset": "coir_cosqa",
+      "detail": "192 corpus documents (190 deterministic decoys)",
+      "gold_files": [
+        "doc_0041.py"
+      ],
+      "query": "python check file is readonly",
+      "query_id": "q20106",
+      "source": "CoIR-Retrieval/cosqa",
+      "task_id": "coir_cosqa_q20106"
+    }
+  ],
+  "usage_spent": {
+    "caps": {
+      "max_consecutive_errors": 4,
+      "max_cost_usd": 0.01,
+      "max_total_tokens": 10000000
+    },
+    "cost_usd": 0.0,
+    "tokens": 2114761
+  }
+}

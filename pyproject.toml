@@ -42,6 +42,7 @@ hybrid = [
 ]
 dev = [
   "pytest>=8.0",
+  "ruff>=0.8",
   "datasets>=3.0",
   "huggingface_hub>=0.27",
 ]
