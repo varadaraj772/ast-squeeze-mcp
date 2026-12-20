@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import shlex
 import subprocess
 import sys
@@ -33,6 +34,33 @@ def test_lists_exact_tool_surface(server):
         "force",
         "min_free_ram_mb",
     }
+    annotations = {tool.name: tool.annotations for tool in tools}
+    expected_read_only = {
+        "get_symbol_body": True,
+        "get_token_savings": True,
+    }
+    for name in (
+        "index_repo",
+        "search_symbols",
+        "get_symbol_body",
+        "find_callers",
+        "find_callees",
+        "analyze_blast_radius",
+        "run_compact_cmd",
+        "get_token_savings",
+    ):
+        annotation = annotations[name]
+        assert annotation is not None
+        if name == "run_compact_cmd":
+            assert annotation.read_only_hint is False
+            assert annotation.destructive_hint is True
+            assert annotation.idempotent_hint is False
+            assert annotation.open_world_hint is True
+        else:
+            assert annotation.read_only_hint is expected_read_only.get(name, False)
+            assert annotation.destructive_hint is False
+            assert annotation.idempotent_hint is True
+            assert annotation.open_world_hint is False
     for tool in tools:
         assert tool.description
 
@@ -67,6 +95,42 @@ def test_index_search_and_body_roundtrip(server, repo: Path):
     kind_filtered = call_tool(server, "search_symbols", {"query": "Engine", "kind": "class"})
     assert kind_filtered["results"]
     assert all(item["kind"] == "class" for item in kind_filtered["results"])
+
+
+def test_concise_search_default_and_body_line_limit(server, repo: Path):
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+    concise = call_tool(
+        server,
+        "search_symbols",
+        {"query": "parse config", "limit": 5},
+    )
+    detailed = call_tool(
+        server,
+        "search_symbols",
+        {
+            "query": "parse config",
+            "limit": 5,
+            "response_format": "detailed",
+        },
+    )
+    concise_hit = next(item for item in concise["results"] if item["name"] == "parse_config")
+    detailed_hit = next(item for item in detailed["results"] if item["name"] == "parse_config")
+    assert concise["count"] == detailed["count"]
+    assert concise_hit["docstring"] == "Parse a config file."
+    assert "score" not in concise_hit
+    assert "doc_snippet" not in concise_hit
+    assert "dense_rank" not in concise_hit
+    assert "score" in detailed_hit
+    assert "doc_snippet" in detailed_hit
+    assert len(json.dumps(concise)) < len(json.dumps(detailed))
+
+    body = call_tool(
+        server,
+        "get_symbol_body",
+        {"qualified_name": "parse_config", "context_lines": 0, "max_lines": 1},
+    )
+    assert body["truncated"] is True
+    assert body["context_end"] - body["context_start"] + 1 == 1
 
 
 def test_body_validation_errors(server, repo: Path):
@@ -165,6 +229,17 @@ def test_run_compact_cmd_timeout_and_validation(server, repo: Path, tmp_path: Pa
 
     message = call_tool_error(server, "run_compact_cmd", {"command": "   "})
     assert "must not be empty" in message.lower()
+
+
+def test_run_compact_cmd_can_be_disabled(monkeypatch, server, repo: Path):
+    monkeypatch.setenv("AST_SQUEEZE_DISABLE_SHELL", "1")
+    message = call_tool_error(
+        server,
+        "run_compact_cmd",
+        {"command": "echo should-not-run", "cwd": str(repo)},
+    )
+    assert "AST_SQUEEZE_DISABLE_SHELL" in message
+    assert "disabled" in message.lower()
 
 
 def test_index_repo_enforces_ram_floor(server, repo: Path):
@@ -330,7 +405,12 @@ def test_hybrid_search_rrf_with_mock_vectors(monkeypatch, server, repo: Path):
     result = call_tool(
         server,
         "search_symbols",
-        {"query": "parse config", "mode": "hybrid", "limit": 5},
+        {
+            "query": "parse config",
+            "mode": "hybrid",
+            "limit": 5,
+            "response_format": "detailed",
+        },
     )
     assert result["mode"] == "hybrid"
     assert result["count"] >= 1

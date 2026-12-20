@@ -103,6 +103,7 @@ def _cmd_install_skill(args: argparse.Namespace) -> int:
     command = shutil.which("ast-squeeze-mcp") or "ast-squeeze-mcp"
     snippet = {
         "$schema": "https://opencode.ai/config.json",
+        "instructions": [".opencode/skills/ast-squeeze/SKILL.md"],
         "mcp": {
             "servers": {
                 "ast-squeeze": {

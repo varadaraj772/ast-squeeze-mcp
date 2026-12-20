@@ -16,6 +16,8 @@ def test_install_skill_into_project(tmp_path: Path, monkeypatch, capsys):
     output = capsys.readouterr().out
     assert "mcp" in output
     assert "ast-squeeze" in output
+    assert "instructions" in output
+    assert ".opencode/skills/ast-squeeze/SKILL.md" in output
     assert "install-skill" not in output
 
 

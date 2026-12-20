@@ -143,11 +143,43 @@ Default database path: `./.ast-squeeze/index.db`, overridable with `--db` or `AS
 }
 ```
 
-`cwd: "."` resolves to the workspace, so `index_repo()` with its default `repo_path="."` indexes the project. Under V2 Code Mode, tools are addressed as `tools.ast_squeeze.index_repo(...)`; add `"codemode": false` to expose native names instead.
+`cwd: "."` resolves to the workspace, so `index_repo()` with its default `repo_path="."` indexes the project. Under V2 Code Mode, verified with OpenCode 2.1.4, the server tools are addressed as `tools["ast-squeeze"].index_repo(...)` and `tools["ast-squeeze"].search_symbols(...)`. Add `"codemode": false` to the server object to expose native names instead.
+
+To require approval before the shell-backed `run_compact_cmd` tool runs, add this to the same `opencode.json`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "ast-squeeze_run_compact_cmd", "resource": "*", "effect": "ask" }
+  ]
+}
+```
+
+Use `"effect": "deny"` to block shell execution entirely. MCP tool permission actions keep hyphens in the server name. The read-only graph and search calls are unaffected. The compact command remains a local shell capability, so review the skill and permission rules before using it in an untrusted workspace.
+
+The repository's local dogfood `opencode.json` uses `"effect": "ask"` for `ast-squeeze_run_compact_cmd`. For a server-level hard off switch, set `AST_SQUEEZE_DISABLE_SHELL=1` in the server environment; `run_compact_cmd` then fails with a clear tool error. This is independent of client permissions.
+
+### MCP tool annotations
+
+Tools publish conservative MCP tool hints. Query tools default to `auto_sync=true` and can write the local index, so they are not advertised as read-only. `get_symbol_body` and `get_token_savings` are read-only.
+
+| Tool | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
+| --- | ---: | ---: | ---: | ---: |
+| `index_repo` | false | false | true | false |
+| `search_symbols` | false | false | true | false |
+| `get_symbol_body` | true | false | true | false |
+| `find_callers` | false | false | true | false |
+| `find_callees` | false | false | true | false |
+| `analyze_blast_radius` | false | false | true | false |
+| `run_compact_cmd` | false | true | false | true |
+| `get_token_savings` | true | false | true | false |
+
+Clients should treat annotations as hints, not a security boundary. Pair them with OpenCode permissions and, where needed, `AST_SQUEEZE_DISABLE_SHELL=1`.
 
 ### Agent skill installation
 
-The bundled skill teaches the `search_symbols` → `analyze_blast_radius` → `get_symbol_body` → `run_compact_cmd` workflow. The installer copies the skill and prints an exact `opencode.json` snippet. The skill is also packaged under `share/ast-squeeze-mcp/` for wheel installs:
+The bundled skill teaches task routing, the `search_symbols` → `analyze_blast_radius` → `get_symbol_body` workflow, and bounded use of `run_compact_cmd`. The installer copies the skill and prints an exact `opencode.json` snippet that loads it through `instructions`, so adoption does not depend on the model choosing the skill tool on its own. The skill is also packaged under `share/ast-squeeze-mcp/` for wheel installs:
 
 ```bash
 ast-squeeze-mcp install-skill
@@ -164,6 +196,7 @@ cp -R skills/ast-squeeze .opencode/skills/
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
+  "instructions": [".opencode/skills/ast-squeeze/SKILL.md"],
   "skills": ["./skills"]
 }
 ```
@@ -186,17 +219,19 @@ All tools return Pydantic-validated structured content plus a JSON text block. E
 | Tool | Parameters | Return schema |
 | --- | --- | --- |
 | `index_repo` | `repo_path: str = "."`, `force: bool = False`, `min_free_ram_mb: int = 512` | `repo_root`, file/ symbol/ edge counts, skip and failure counters, `elapsed_sec`, `available_ram_mb`, `aborted`, `abort_reason`, `git_head`, `resolution_counts`, `errors[]` |
-| `search_symbols` | `query: str`, `kind: str \| None = None`, `limit: int = 15`, `mode: str = "lexical"`, `auto_sync: bool = True` | `query`, `kind`, `count`, `results[]`: `{id, name, qualified_name, kind, file_path, start_line, end_line, signature, docstring, score, doc_snippet, lexical_rank, dense_rank}`, `mode`, `fallback_reason`, `stale`, `auto_synced`, `sync_ms` |
-| `get_symbol_body` | `symbol_id: int \| None = None`, `qualified_name: str \| None = None`, `context_lines: int = 2` | `symbol_id`, `name`, `qualified_name`, `kind`, `file_path`, `start_line`, `end_line`, `context_start`, `context_end`, `code`, `truncated`, `ambiguous_matches` |
-| `find_callers` | `symbol_name: str`, `limit: int = 25`, `auto_sync: bool = True` | `symbol_name`, `found`, `matched_symbols[]`, `count`, `callers[]`: `{symbol_id, name, qualified_name, kind, file_path, start_line, line_number, via_name, resolution_tier, callee_symbol_id}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `sync_ms` |
-| `find_callees` | `symbol_name: str`, `limit: int = 25`, `auto_sync: bool = True` | `symbol_name`, `found`, `matched_symbols[]`, `count`, `callees[]`: `{callee_name, edge_type, line_number, resolved_symbol_id, resolved_qualified_name, resolved_file_path, resolution_tier}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `sync_ms` |
-| `analyze_blast_radius` | `symbol_name: str`, `max_depth: int = 3`, `auto_sync: bool = True` | `symbol_name`, `found`, `matched_symbols[]`, `total_affected`, `files_affected`, `levels[]`: `{depth, count, symbols[]: {symbol_id, name, qualified_name, kind, file_path, via_name, resolution_tier, callee_symbol_id}}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `auto_synced`, `sync_ms` |
+| `search_symbols` | `query: str`, `kind: str \| None = None`, `limit: int = 10`, `mode: str = "lexical"`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `query`, `kind`, `count`, `results[]` (concise: `{id, name, qualified_name, kind, file_path, start_line, end_line, signature, docstring}`; detailed adds `score`, `doc_snippet`, `lexical_rank`, `dense_rank`), `mode`, `fallback_reason`, `stale`, `auto_synced`, `sync_ms` |
+| `get_symbol_body` | `symbol_id: int \| None = None`, `qualified_name: str \| None = None`, `context_lines: int = 2`, `max_lines: int = 160` | `symbol_id`, `name`, `qualified_name`, `kind`, `file_path`, `start_line`, `end_line`, `context_start`, `context_end`, `code`, `truncated`, `ambiguous_matches` (`max_lines` capped at 800) |
+| `find_callers` | `symbol_name: str`, `limit: int = 25`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `symbol_name`, `found`, `matched_symbols[]` (compacted by `response_format`), `count`, `callers[]`: `{symbol_id, name, qualified_name, kind, file_path, start_line, line_number, via_name, resolution_tier, callee_symbol_id}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `sync_ms` |
+| `find_callees` | `symbol_name: str`, `limit: int = 25`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `symbol_name`, `found`, `matched_symbols[]` (compacted by `response_format`), `count`, `callees[]`: `{callee_name, edge_type, line_number, resolved_symbol_id, resolved_qualified_name, resolved_file_path, resolution_tier}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `sync_ms` |
+| `analyze_blast_radius` | `symbol_name: str`, `max_depth: int = 3`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `symbol_name`, `found`, `matched_symbols[]` (compacted by `response_format`), `total_affected`, `files_affected`, `levels[]`: `{depth, count, symbols[]: {symbol_id, name, qualified_name, kind, file_path, via_name, resolution_tier, callee_symbol_id}}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `auto_synced`, `sync_ms` |
 | `run_compact_cmd` | `command: str`, `cwd: str = "."`, `timeout_sec: int = 30`, `max_tokens: int = 1500` | `command`, `cwd`, `exit_code`, `timed_out`, `duration_sec`, `raw_bytes`, `output_capped`, `compression`: `{raw_tokens, compressed_tokens, saved_tokens, saved_pct, truncated}`, `text` |
 | `get_token_savings` | none | `runs`, `raw_tokens`, `compressed_tokens`, `saved_tokens`, `saved_pct`, `by_tool[]`, `recent[]` |
 
 Notes:
 
 - `search_symbols` defaults to `mode="lexical"`: zero model download, FTS5 BM25, then OR and `LIKE` fallbacks. `score` is BM25; lower is better. Empty queries return no rows.
+- Query tools default to `response_format="concise"` to reduce agent context tokens; pass `"detailed"` only when scores, snippets, or rank metadata are needed. Concise hits omit empty fields and duplicate doc snippets, and truncate long signature/docstring text to 160 characters.
+- `get_symbol_body` defaults to `max_lines=160` and truncates longer slices with `truncated=true`; request up to 800 lines only when needed.
 - `mode="hybrid"` fuses BM25 and `fastembed` ranks with Reciprocal Rank Fusion (`1 / (60 + rank)`). It requires more than 1,024 MiB free RAM; failures fall back to lexical with `fallback_reason`.
 - `get_symbol_body` requires exactly one of `symbol_id` / `qualified_name`. Qualified names use nesting, e.g. `Engine.run`, `Calculator.add`. If the qualified name is not unique, `ambiguous_matches` reports the candidate count.
 - Call edges store the full receiver chain (`self.auth.validate`, `billing.validate`, `validate`) and are linked to a concrete `callee_symbol_id` when possible.
@@ -326,7 +361,7 @@ Empty source files are indexed as manifest-only rows with no symbols, so they st
 | Batch size | 200 files | Commits in one transaction; also flushes at 20k symbols or 100k edges; `gc.collect()` after each batch |
 | SQLite page cache | 16 MiB | `PRAGMA cache_size = -16000`; `temp_store = MEMORY`; `mmap_size = 0`; WAL for writes |
 | Command capture | 4 MiB | `run_compact_cmd` kills the process group on overflow |
-| Body reads | 2 MiB / 800 lines | `get_symbol_body` reads only the target file and caps the slice |
+| Body reads | 2 MiB / 160 lines default, 800 cap | `get_symbol_body` reads only the target file and bounds the slice with `max_lines` |
 
 Streaming guarantees:
 
@@ -376,9 +411,9 @@ Every compression run records `(tool_name, raw_tokens, compressed_tokens, saved_
 
 ## Benchmarks
 
-### 1. CodeSearchNetRetrieval, 500 queries
+### 1. Local retrieval benchmark: CodeSearchNetRetrieval, 500 queries
 
-`benchmarks/run_bench.py` streams the Python configs, materializes matching snippets, indexes them, and compares whole-file retrieval with symbol-slice retrieval.
+`benchmarks/run_bench.py` streams the Python configs, materializes matching snippets, indexes them, and compares whole-file retrieval with symbol-slice retrieval. This is a direct retrieval comparison, not an OpenCode agent run.
 
 ```bash
 .venv/bin/python benchmarks/run_bench.py --items 500
@@ -400,9 +435,9 @@ Run on 2026-12-10, Python 3.12.13, macOS arm64. Index: 542 symbols, 3,912 edges,
 
 Results: `benchmarks/results.json`.
 
-### 2. Multi-hop cross-file traces
+### 2. Local multi-hop trace benchmark (generated fixtures)
 
-`benchmarks/run_multihop_bench.py` generates 6 traces at depths 3, 4, and 5. Every trace includes three colliding `validate` modules and reuses the method name `handle` across files. The linker must use imports, not name guesses, to return the true upstream chain.
+`benchmarks/run_multihop_bench.py` generates 6 traces at depths 3, 4, and 5. Every trace includes three colliding `validate` modules and reuses the method name `handle` across files. The linker must use imports, not name guesses, to return the true upstream chain. This uses generated fixtures and direct MCP calls, not an OpenCode agent run.
 
 ```bash
 .venv/bin/python benchmarks/run_multihop_bench.py
@@ -423,18 +458,45 @@ Run on 2026-12-10, Python 3.12.13, macOS arm64. Corpus: 48 files, 444 symbols, 4
 
 Results: `benchmarks/multihop_results.json`.
 
+### 3. Real agentic benchmark: OpenCode on CORE-Bench Level-2 and CoIR CoSQA
+
+`benchmarks/run_agentic_bench.py` materializes real CORE-Bench Level-2 issue-to-edit localization corpora and a deterministic CoIR CoSQA test subset, then runs each task through `opencode run --standalone --format json` with two arms: OpenCode built-in tools only (`baseline`) versus OpenCode plus the ast-squeeze MCP server and installed skill (`ast_squeeze`).
+
+```bash
+# Inspect task selection and planned runs without calling a model
+.venv/bin/python benchmarks/run_agentic_bench.py --dry-run
+
+# Defaults to the working free model opencode-go/subq-savant-1.4-free; caps tokens/cost and stops on quota errors
+.venv/bin/python benchmarks/run_agentic_bench.py --output benchmarks/agentic_results.json
+```
+
+Raise `--max-total-tokens` and `--max-cost-usd` explicitly for a larger run. The tables below are from the original pre-fix run on 2026-12-18 with OpenCode v2.1.4 and `opencode-go/deepseek-v4.1-flash-fast`: 10 CORE-Bench Level-2 tasks (8 Python repositories, 136 to 657 documents each) plus 10 CoIR CoSQA test tasks (200 snippets per task: 10 gold + 190 deterministic decoys), 40 runs total, 0 failed runs. A paid post-fix rerun was aborted by the OpenCode Go quota; its incomplete raw JSON is local-only and not committed.
+
+Post-fix free-model validation on 2026-12-19 used `opencode-go/subq-savant-1.4-free` at $0.00 reported cost: the 2-task CoSQA subset completed with both arms at Hit@1/Recall@5 = 1.0 (baseline 278,418 tokens, 17.5 tool calls/run; ast-squeeze organic 457,834 tokens, 15.0 tool calls/run, ast-squeeze used on 1/2 tasks). A 300 s bounded CORE-Bench run timed out on both arms. Rerunning with a 900 s timeout completed: baseline scored 0 (818,328 tokens, 52 tools, 411.3 s) while the organic arm scored Hit@1 = 1.0 (2,466,899 tokens, 127 tools, 630.9 s) but made 0 ast-squeeze calls, so it does not validate ast-squeeze usage. Raw evidence: `benchmarks/agentic_free_validation_coir.json`, `benchmarks/agentic_free_validation_core.json`, and `benchmarks/agentic_free_validation_core_900.json`; details in `benchmarks/AGENTIC_BENCH.md`.
+
+| Dataset (tasks) | Arm | Hit@1 | Hit@5 | Recall@5 | MRR@5 | Total tokens | Tool calls / task | Elapsed s / task |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CORE-Bench Level-2 (10) | baseline | 0.7000 | 0.9000 | 0.7583 | 0.7750 | 5,665,727 | 24.80 | 69.56 |
+| CORE-Bench Level-2 (10) | ast-squeeze | 0.7000 | **1.0000** | **0.8083** | **0.8033** | **4,658,932** | **13.50** | **41.56** |
+| CoIR CoSQA (10) | baseline | 0.9000 | 0.9000 | 0.9000 | 0.9000 | **663,377** | 8.20 | **6.76** |
+| CoIR CoSQA (10) | ast-squeeze | 0.8000 | **1.0000** | **1.0000** | 0.9000 | 1,552,227 | **7.40** | 13.31 |
+
+Across all 20 tasks, ast-squeeze raised Hit@5 from 0.9000 to 1.0000, Recall@5 from 0.8292 to 0.9042, and MRR@5 from 0.8375 to 0.8517, while cutting tool calls by 36.67% and wall time by 28.09%. Hit@1 moved from 0.8000 to 0.7500. Total processed tokens fell only 1.86% overall: CORE-Bench tokens fell 17.77%, while CoSQA tokens rose 133.99% on short queries where baseline grep already performed well. These are agent-run measurements with the remaining caveats documented in `benchmarks/AGENTIC_BENCH.md`.
+
+Results and status: `benchmarks/AGENTIC_BENCH.md` and the free-model validation JSON files in `benchmarks/`.
+
 ### Local sanity run on this repository
 
 ```text
 $ ast-squeeze-mcp index .
 Index OK: .../ast-squeeze-mcp
   scanned=16 indexed=16 unchanged=0 deleted=0
-  symbols=327 edges=2916 batches=1
+  symbols=328 edges=2925 batches=1
   skipped: large=0 binary=0 empty=0 failed=0
-  elapsed=0.16s available_ram=5840 MiB
-  git_head=ff027a0
-  tiers: DYNAMIC_ATTRIBUTE=2, DYNAMIC_CALLBACK=2, EXACT_IMPORT=157, EXTERNAL_OR_BUILTIN=2225, NAME_FALLBACK=157, SAME_CLASS_OR_FILE=373, UNRESOLVED=0
-Indexed corpus: 16 files, 327 symbols, 2916 edges, 1.3 MiB on disk.
+  elapsed=0.13s available_ram=6228 MiB
+  git_head=d623f0c
+  tiers: DYNAMIC_ATTRIBUTE=2, DYNAMIC_CALLBACK=2, EXACT_IMPORT=157, EXTERNAL_OR_BUILTIN=2234, NAME_FALLBACK=157, SAME_CLASS_OR_FILE=373, UNRESOLVED=0
+Indexed corpus: 16 files, 328 symbols, 2925 edges, 1.3 MiB on disk.
 ```
 
 `ast-squeeze-mcp stats` reports the same counts plus FTS rows, imports, resolution tiers, language breakdown, and compression savings.
@@ -448,7 +510,7 @@ Indexed corpus: 16 files, 327 symbols, 2916 edges, 1.3 MiB on disk.
 .venv/bin/pytest -v
 ```
 
-66 tests cover:
+75 tests cover:
 
 - Python/TypeScript/JavaScript extraction, qualified names, signatures, docstrings.
 - Import tables and exact alias resolution (`from a import validate as v`), relative imports, TS named/namespace imports.
@@ -457,6 +519,9 @@ Indexed corpus: 16 files, 327 symbols, 2916 edges, 1.3 MiB on disk.
 - Local alias bindings from imported symbols and module attributes.
 - Dynamic callback and dynamic attribute tiers.
 - CLI `doctor`, `unresolved`, and `explain-edge` diagnostics.
+- MCP tool annotations and the `AST_SQUEEZE_DISABLE_SHELL` kill switch.
+- Concise/detailed query response formats, compact payload reduction, and body `max_lines` limits.
+- Agentic benchmark scoring, prompt parity, quota detection, bootstrap intervals, and paired comparison math.
 - Installed-wheel skill data and project or global skill installation.
 - Resolution tier precedence and rejection of cross-module collisions.
 - Incremental skip, forced reindex, modified-file replacement, deleted-file purge, empty-file manifest persistence.

@@ -1,0 +1,1910 @@
+{
+  "abort_reason": null,
+  "aborted": false,
+  "benchmark": "agentic-opencode-core-bench-l2-and-coir",
+  "complete": true,
+  "datasets": {
+    "core_bench_l2": {
+      "id": "zhangfw123/CORE-Bench",
+      "split": "LEVEL-2 selected Python repositories",
+      "tasks": 1
+    }
+  },
+  "elapsed_sec": 1043.88,
+  "environment": {
+    "ast_squeeze_version": "0.1.0",
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "processor": "arm",
+    "python": "3.12.13"
+  },
+  "generated_at": "2026-12-19T14:16:37+00:00",
+  "harness": {
+    "agent": "opencode",
+    "arm_order": "counterbalanced by task and repeat index",
+    "arms": [
+      "baseline",
+      "ast_squeeze_organic"
+    ],
+    "ast_squeeze_arm": "OpenCode + ast-squeeze MCP server + installed skill loaded via project instructions",
+    "baseline_arm": "OpenCode built-in tools only",
+    "caps": {
+      "max_consecutive_errors": 2,
+      "max_cost_usd": 0.01,
+      "max_total_tokens": 6000000
+    },
+    "guided_prompt": "You are in a repository checkout whose files are named doc_XXXX.py.\n\nIssue / change request:\n{query}\n\nIdentify the file(s) that must be modified to implement this issue.\n\nLoad the ast-squeeze skill first and use its MCP code navigation tools (search_symbols, analyze_blast_radius, find_callers, find_callees, get_symbol_body) to locate the relevant code. Avoid repository-wide shell exploration and reading full files. Do not modify any files. Do not use the web.\n\nReturn only a JSON object with up to 5 filenames, ordered most relevant first, for example: {\"files\": [\"doc_0001.py\", \"doc_0002.py\"]}. The files must exist in the workspace.\n",
+    "model": "opencode-go/subq-savant-1.4-free",
+    "opencode_version": "opencode v2.1.4",
+    "organic_prompt": "You are in a repository checkout whose files are named doc_XXXX.py.\n\nIssue / change request:\n{query}\n\nIdentify the file(s) that must be modified to implement this issue.\n\nUse the available repository search and code navigation tools efficiently, including any relevant installed skill. Do not modify any files. Do not use the web.\n\nReturn only a JSON object with up to 5 filenames, ordered most relevant first, for example: {\"files\": [\"doc_0001.py\", \"doc_0002.py\"]}. The files must exist in the workspace.\n",
+    "primary_arm": "ast_squeeze_organic",
+    "prompt_parity": "baseline and ast_squeeze_organic use identical prompts; ast_squeeze_guided is reported separately",
+    "repeats_per_task_arm": 1,
+    "scoring": "Filename match against qrels; top 5 predictions; recall_at_5 = retrieved gold files / total gold files",
+    "skill_installation": "Treatment configures the bundled skill under .opencode/skills and loads it through opencode.json instructions; guided arm additionally names the skill in the prompt",
+    "standalone": true,
+    "statistics": {
+      "bootstrap_draws": 4000,
+      "cluster_bootstrap_by_source": true,
+      "mcnemar_exact_when_single_repeat": true,
+      "paired_by_task": true,
+      "seed": 20261218
+    },
+    "token_accounting": "OpenCode step_finish tokens: input + cache read + cache write + output + reasoning across all steps; tool_output_tokens counts tool result text separately"
+  },
+  "memory": {
+    "available_ram_mb_after": 6741,
+    "available_ram_mb_before": 6122,
+    "status": {
+      "available_mb": 6741,
+      "percent_used": 72.6,
+      "threshold_mb": 512,
+      "total_mb": 24576
+    }
+  },
+  "schema_version": 2,
+  "summary": {
+    "arms": {
+      "ast_squeeze_organic": {
+        "by_dataset": {
+          "core_bench_l2": {
+            "ast_squeeze_calls_avg": 0.0,
+            "ast_squeeze_used_rate": 0.0,
+            "cost_per_success_hit5": 0.0,
+            "cost_total": 0.0,
+            "elapsed_sec_avg": 630.91,
+            "failed_runs": 0,
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0,
+            "runs": 1,
+            "skill_loaded_rate": 0.0,
+            "successes_hit5": 1,
+            "tasks": 1,
+            "tokens_avg": {
+              "cache_read": 2204416.0,
+              "cache_write": 0.0,
+              "input": 220963.0,
+              "output": 5745.0,
+              "reasoning": 35775.0,
+              "total": 2466899.0
+            },
+            "tokens_per_success_hit5": 2466899.0,
+            "tokens_total": {
+              "cache_read": 2204416,
+              "cache_write": 0,
+              "input": 220963,
+              "output": 5745,
+              "reasoning": 35775,
+              "total": 2466899
+            },
+            "tool_calls_avg": 127.0,
+            "tool_errors_total": 2,
+            "tool_output_by_tool": {
+              "glob": 7520,
+              "grep": 28953,
+              "read": 20918,
+              "shell": 3307
+            },
+            "tool_output_tokens_avg": 60698.0,
+            "tool_output_tokens_total": 60698
+          }
+        },
+        "overall": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_per_success_hit5": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 630.91,
+          "failed_runs": 0,
+          "hit_at_1": 1.0,
+          "hit_at_5": 1.0,
+          "mrr_at_5": 1.0,
+          "recall_at_5": 1.0,
+          "runs": 1,
+          "skill_loaded_rate": 0.0,
+          "successes_hit5": 1,
+          "tasks": 1,
+          "tokens_avg": {
+            "cache_read": 2204416.0,
+            "cache_write": 0.0,
+            "input": 220963.0,
+            "output": 5745.0,
+            "reasoning": 35775.0,
+            "total": 2466899.0
+          },
+          "tokens_per_success_hit5": 2466899.0,
+          "tokens_total": {
+            "cache_read": 2204416,
+            "cache_write": 0,
+            "input": 220963,
+            "output": 5745,
+            "reasoning": 35775,
+            "total": 2466899
+          },
+          "tool_calls_avg": 127.0,
+          "tool_errors_total": 2,
+          "tool_output_by_tool": {
+            "glob": 7520,
+            "grep": 28953,
+            "read": 20918,
+            "shell": 3307
+          },
+          "tool_output_tokens_avg": 60698.0,
+          "tool_output_tokens_total": 60698
+        }
+      },
+      "baseline": {
+        "by_dataset": {
+          "core_bench_l2": {
+            "ast_squeeze_calls_avg": 0.0,
+            "ast_squeeze_used_rate": 0.0,
+            "cost_per_success_hit5": null,
+            "cost_total": 0.0,
+            "elapsed_sec_avg": 411.3,
+            "failed_runs": 0,
+            "hit_at_1": 0.0,
+            "hit_at_5": 0.0,
+            "mrr_at_5": 0.0,
+            "recall_at_5": 0.0,
+            "runs": 1,
+            "skill_loaded_rate": 0.0,
+            "successes_hit5": 0,
+            "tasks": 1,
+            "tokens_avg": {
+              "cache_read": 732160.0,
+              "cache_write": 0.0,
+              "input": 63262.0,
+              "output": 4965.0,
+              "reasoning": 17941.0,
+              "total": 818328.0
+            },
+            "tokens_per_success_hit5": null,
+            "tokens_total": {
+              "cache_read": 732160,
+              "cache_write": 0,
+              "input": 63262,
+              "output": 4965,
+              "reasoning": 17941,
+              "total": 818328
+            },
+            "tool_calls_avg": 52.0,
+            "tool_errors_total": 0,
+            "tool_output_by_tool": {
+              "grep": 14567,
+              "read": 9544,
+              "shell": 11426
+            },
+            "tool_output_tokens_avg": 35537.0,
+            "tool_output_tokens_total": 35537
+          }
+        },
+        "overall": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_per_success_hit5": null,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 411.3,
+          "failed_runs": 0,
+          "hit_at_1": 0.0,
+          "hit_at_5": 0.0,
+          "mrr_at_5": 0.0,
+          "recall_at_5": 0.0,
+          "runs": 1,
+          "skill_loaded_rate": 0.0,
+          "successes_hit5": 0,
+          "tasks": 1,
+          "tokens_avg": {
+            "cache_read": 732160.0,
+            "cache_write": 0.0,
+            "input": 63262.0,
+            "output": 4965.0,
+            "reasoning": 17941.0,
+            "total": 818328.0
+          },
+          "tokens_per_success_hit5": null,
+          "tokens_total": {
+            "cache_read": 732160,
+            "cache_write": 0,
+            "input": 63262,
+            "output": 4965,
+            "reasoning": 17941,
+            "total": 818328
+          },
+          "tool_calls_avg": 52.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "grep": 14567,
+            "read": 9544,
+            "shell": 11426
+          },
+          "tool_output_tokens_avg": 35537.0,
+          "tool_output_tokens_total": 35537
+        }
+      }
+    },
+    "comparisons": {
+      "ast_squeeze_organic": {
+        "by_dataset": {
+          "core_bench_l2": {
+            "elapsed": {
+              "arm_avg": 630.91,
+              "baseline_avg": 411.3,
+              "reduction_pct": -53.39
+            },
+            "metrics": {
+              "hit_at_1": {
+                "ci95": [
+                  1.0,
+                  1.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 1.0,
+                "mcnemar_exact_p": 1.0,
+                "raw_deltas": [
+                  1.0
+                ]
+              },
+              "hit_at_5": {
+                "ci95": [
+                  1.0,
+                  1.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 1.0,
+                "mcnemar_exact_p": 1.0,
+                "raw_deltas": [
+                  1.0
+                ]
+              },
+              "mrr_at_5": {
+                "ci95": [
+                  1.0,
+                  1.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 1.0,
+                "raw_deltas": [
+                  1.0
+                ]
+              },
+              "recall_at_5": {
+                "ci95": [
+                  1.0,
+                  1.0
+                ],
+                "ci95_cluster_source": null,
+                "delta": 1.0,
+                "raw_deltas": [
+                  1.0
+                ]
+              }
+            },
+            "successes_hit5": {
+              "arm": 1,
+              "baseline": 0
+            },
+            "tokens": {
+              "arm_total": 2466899,
+              "baseline_total": 818328,
+              "geomean_ratio_arm_over_baseline": 3.015,
+              "geomean_ratio_ci95": [
+                3.015,
+                3.015
+              ],
+              "token_reduction_pct": -201.46
+            },
+            "tool_calls": {
+              "arm_avg": 127.0,
+              "baseline_avg": 52.0,
+              "reduction_pct": -144.23
+            },
+            "tool_output_tokens": {
+              "arm_total": 60698,
+              "baseline_total": 35537,
+              "reduction_pct": -70.8
+            },
+            "vs": "baseline"
+          }
+        },
+        "is_primary": true,
+        "overall": {
+          "elapsed": {
+            "arm_avg": 630.91,
+            "baseline_avg": 411.3,
+            "reduction_pct": -53.39
+          },
+          "metrics": {
+            "hit_at_1": {
+              "ci95": [
+                1.0,
+                1.0
+              ],
+              "ci95_cluster_source": null,
+              "delta": 1.0,
+              "mcnemar_exact_p": 1.0,
+              "raw_deltas": [
+                1.0
+              ]
+            },
+            "hit_at_5": {
+              "ci95": [
+                1.0,
+                1.0
+              ],
+              "ci95_cluster_source": null,
+              "delta": 1.0,
+              "mcnemar_exact_p": 1.0,
+              "raw_deltas": [
+                1.0
+              ]
+            },
+            "mrr_at_5": {
+              "ci95": [
+                1.0,
+                1.0
+              ],
+              "ci95_cluster_source": null,
+              "delta": 1.0,
+              "raw_deltas": [
+                1.0
+              ]
+            },
+            "recall_at_5": {
+              "ci95": [
+                1.0,
+                1.0
+              ],
+              "ci95_cluster_source": null,
+              "delta": 1.0,
+              "raw_deltas": [
+                1.0
+              ]
+            }
+          },
+          "successes_hit5": {
+            "arm": 1,
+            "baseline": 0
+          },
+          "tokens": {
+            "arm_total": 2466899,
+            "baseline_total": 818328,
+            "geomean_ratio_arm_over_baseline": 3.015,
+            "geomean_ratio_ci95": [
+              3.015,
+              3.015
+            ],
+            "token_reduction_pct": -201.46
+          },
+          "tool_calls": {
+            "arm_avg": 127.0,
+            "baseline_avg": 52.0,
+            "reduction_pct": -144.23
+          },
+          "tool_output_tokens": {
+            "arm_total": 60698,
+            "baseline_total": 35537,
+            "reduction_pct": -70.8
+          },
+          "vs": "baseline"
+        }
+      }
+    },
+    "primary_arm": "ast_squeeze_organic",
+    "schema_version": 2
+  },
+  "tasks": [
+    {
+      "arms": {
+        "ast_squeeze_organic": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 630.91,
+          "elapsed_sec_total": 630.91,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 1.0,
+            "hit_at_5": 1.0,
+            "mrr_at_5": 1.0,
+            "recall_at_5": 1.0
+          },
+          "pass_all_runs": {
+            "hit_at_1": true,
+            "hit_at_5": true,
+            "mrr_at_5": true,
+            "recall_at_5": true
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0057.py\", \"doc_0222.py\", \"doc_0227.py\", \"doc_0226.py\"]}",
+              "ast_squeeze_calls": 0,
+              "ast_squeeze_tools": {},
+              "cost": 0.0,
+              "elapsed_sec": 630.91,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 1.0,
+                "hit_at_5": 1.0,
+                "mrr_at_5": 1.0,
+                "recall_at_5": 1.0
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0057.py",
+                "doc_0222.py",
+                "doc_0227.py",
+                "doc_0226.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d71603488ffexDh59MslqEsPn8",
+              "skill_loaded": false,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 2204416,
+                "cache_write": 0,
+                "input": 220963,
+                "output": 5745,
+                "reasoning": 35775,
+                "steps": 35,
+                "total": 2466899
+              },
+              "tool_calls": 127,
+              "tool_counts": {
+                "glob": 1,
+                "grep": 28,
+                "read": 86,
+                "shell": 12
+              },
+              "tool_errors": 2,
+              "tool_errors_by_tool": {
+                "read": 2
+              },
+              "tool_events": [
+                {
+                  "input_preview": "{\"path\": \".\"}",
+                  "is_error": false,
+                  "output_tokens": 1378,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"pattern\": \"**/*.py\"}",
+                  "is_error": false,
+                  "output_tokens": 7520,
+                  "status": "completed",
+                  "tool": "glob"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 80, \"pattern\": \"__wrapped__|functools\\\\.wraps|@wraps|wraps\\\\(\"}",
+                  "is_error": false,
+                  "output_tokens": 637,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 80, \"pattern\": \"pytest\"}",
+                  "is_error": false,
+                  "output_tokens": 3016,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 80, \"pattern\": \"_pytestfixturefunction|fixture\"}",
+                  "is_error": false,
+                  "output_tokens": 354,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0222.py\"}",
+                  "is_error": false,
+                  "output_tokens": 837,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0227.py\"}",
+                  "is_error": false,
+                  "output_tokens": 272,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0226.py\"}",
+                  "is_error": false,
+                  "output_tokens": 58,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0224.py\"}",
+                  "is_error": false,
+                  "output_tokens": 117,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0225.py\"}",
+                  "is_error": false,
+                  "output_tokens": 111,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0223.py\"}",
+                  "is_error": false,
+                  "output_tokens": 192,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0221.py\"}",
+                  "is_error": false,
+                  "output_tokens": 153,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 100, \"pattern\": \"8\\\\.4|fixture|Fixture\"}",
+                  "is_error": false,
+                  "output_tokens": 381,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"_fixture_function|__pytest_wrapped__|_pytestfixturefunction\"}",
+                  "is_error": false,
+                  "output_tokens": 172,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0218.py\"}",
+                  "is_error": false,
+                  "output_tokens": 103,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0220.py\"}",
+                  "is_error": false,
+                  "output_tokens": 100,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0219.py\"}",
+                  "is_error": false,
+                  "output_tokens": 192,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0217.py\"}",
+                  "is_error": false,
+                  "output_tokens": 44,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0229.py\"}",
+                  "is_error": true,
+                  "output_tokens": 0,
+                  "status": "error",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0228.py\"}",
+                  "is_error": true,
+                  "output_tokens": 0,
+                  "status": "error",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"command\": \"python -c \\\"import pytest, sys; print(sys.version); print(pytest.__version__); print(pytest.__file__)\\\"\"}",
+                  "is_error": false,
+                  "output_tokens": 30,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"python -c \\\"import freezegun, sys; print(freezegun.__file__, freezegun.__version__)\\\" 2>&1 | head -5; pip list 2>/dev/null | gr",
+                  "is_error": false,
+                  "output_tokens": 33,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 200, \"pattern\": \"^class |^def |^    def \"}",
+                  "is_error": false,
+                  "output_tokens": 11698,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0052.py\"}",
+                  "is_error": false,
+                  "output_tokens": 24,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0058.py\"}",
+                  "is_error": false,
+                  "output_tokens": 46,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0060.py\"}",
+                  "is_error": false,
+                  "output_tokens": 43,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0057.py\"}",
+                  "is_error": false,
+                  "output_tokens": 646,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0061.py\"}",
+                  "is_error": false,
+                  "output_tokens": 1064,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0059.py\"}",
+                  "is_error": false,
+                  "output_tokens": 36,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0056.py\"}",
+                  "is_error": false,
+                  "output_tokens": 128,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"def decorate_class\"}",
+                  "is_error": false,
+                  "output_tokens": 197,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"class _freeze_time\"}",
+                  "is_error": false,
+                  "output_tokens": 90,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"def decorate_callable|def decorate_generator_function|def decorate_coroutine\"}",
+                  "is_error": false,
+                  "output_tokens": 422,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"def _call_with_time_factory\"}",
+                  "is_error": false,
+                  "output_tokens": 137,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0053.py\"}",
+                  "is_error": false,
+                  "output_tokens": 462,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0055.py\"}",
+                  "is_error": false,
+                  "output_tokens": 201,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0054.py\"}",
+                  "is_error": false,
+                  "output_tokens": 243,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0063.py\"}",
+                  "is_error": false,
+                  "output_tokens": 656,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0062.py\"}",
+                  "is_error": false,
+                  "output_tokens": 264,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0065.py\"}",
+                  "is_error": false,
+                  "output_tokens": 212,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0067.py\"}",
+                  "is_error": false,
+                  "output_tokens": 291,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0066.py\"}",
+                  "is_error": false,
+                  "output_tokens": 832,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0064.py\"}",
+                  "is_error": false,
+                  "output_tokens": 54,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0068.py\"}",
+                  "is_error": false,
+                  "output_tokens": 22,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 40, \"pattern\": \"name = \\\"freezegun\\\"|name = 'freezegun'|version =\"}",
+                  "is_error": false,
+                  "output_tokens": 180,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 40, \"pattern\": \"TestClassDecoratorWithFixture|decorate_class|pytestfixture\"}",
+                  "is_error": false,
+                  "output_tokens": 681,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"__version__|__title__\"}",
+                  "is_error": false,
+                  "output_tokens": 326,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0001.py\"}",
+                  "is_error": false,
+                  "output_tokens": 442,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0004.py\"}",
+                  "is_error": false,
+                  "output_tokens": 1254,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0002.py\"}",
+                  "is_error": false,
+                  "output_tokens": 1308,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0007.py\"}",
+                  "is_error": false,
+                  "output_tokens": 99,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0012.py\"}",
+                  "is_error": false,
+                  "output_tokens": 100,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0013.py\"}",
+                  "is_error": false,
+                  "output_tokens": 32,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0008.py\"}",
+                  "is_error": false,
+                  "output_tokens": 88,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"FreezeGun: Let your Python tests travel through time\"}",
+                  "is_error": false,
+                  "output_tokens": 96,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"\\\\[tox\\\\]|envlist\"}",
+                  "is_error": false,
+                  "output_tokens": 122,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"Patches and Suggestions\"}",
+                  "is_error": false,
+                  "output_tokens": 90,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"class TestUnitTestMethodDecorator\"}",
+                  "is_error": false,
+                  "output_tokens": 183,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"class BaseInheritanceFreezableTests\"}",
+                  "is_error": false,
+                  "output_tokens": 96,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0171.py\"}",
+                  "is_error": false,
+                  "output_tokens": 158,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0170.py\"}",
+                  "is_error": false,
+                  "output_tokens": 338,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"pattern\": \"wrap_coroutine|asyncio_coroutine|_call_with_time_factory\"}",
+                  "is_error": false,
+                  "output_tokens": 612,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0169.py\"}",
+                  "is_error": false,
+                  "output_tokens": 386,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0174.py\"}",
+                  "is_error": false,
+                  "output_tokens": 90,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0175.py\"}",
+                  "is_error": false,
+                  "output_tokens": 228,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 60, \"pattern\": \"real_asyncio\"}",
+                  "is_error": false,
+                  "output_tokens": 1231,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 60, \"pattern\": \"generator|isgenerator\"}",
+                  "is_error": false,
+                  "output_tokens": 515,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 80, \"pattern\": \"as_arg\"}",
+                  "is_error": false,
+                  "output_tokens": 1247,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 80, \"pattern\": \"move_to\\\\(|auto_tick\"}",
+                  "is_error": false,
+                  "output_tokens": 2100,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"opencode.json\"}",
+                  "is_error": false,
+                  "output_tokens": 580,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"command\": \"find . -maxdepth 3 -name \\\".*\\\" -print; find .opencode -maxdepth 4 -type f | head -50\"}",
+                  "is_error": false,
+                  "output_tokens": 19,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"ls -la | head -20; ls -la .opencode 2>/dev/null; find . -maxdepth 2 -type f ! -name \\\"doc_*.py\\\" ! -name \\\"opencode.json\\\" | he",
+                  "is_error": false,
+                  "output_tokens": 647,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"ls -la .. 2>/dev/null; ls -la ../.. 2>/dev/null | head -20\"}",
+                  "is_error": false,
+                  "output_tokens": 216,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"find ../../baseline_r0 -maxdepth 3 | head -50; du -sh ../../baseline_r0 2>/dev/null\"}",
+                  "is_error": false,
+                  "output_tokens": 596,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"diff -rq ../../baseline_r0/repo . 2>/dev/null | head -20; ls ../../baseline_r0/repo | wc -l; ls . | wc -l\"}",
+                  "is_error": false,
+                  "output_tokens": 33,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sqlite3 ../index.db \\\".tables\\\" 2>/dev/null; sqlite3 ../index.db \\\".schema\\\" 2>/dev/null | head -60\"}",
+                  "is_error": false,
+                  "output_tokens": 546,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"sqlite3 ../index.db \\\"select * from metadata;\\\" 2>/dev/null; sqlite3 ../index.db \\\"select count(*) from files;\\\" 2>/dev/null; s",
+                  "is_error": false,
+                  "output_tokens": 711,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0015.py\"}",
+                  "is_error": false,
+                  "output_tokens": 137,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0016.py\"}",
+                  "is_error": false,
+                  "output_tokens": 171,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0014.py\"}",
+                  "is_error": false,
+                  "output_tokens": 32,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0018.py\"}",
+                  "is_error": false,
+                  "output_tokens": 168,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0017.py\"}",
+                  "is_error": false,
+                  "output_tokens": 891,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0021.py\"}",
+                  "is_error": false,
+                  "output_tokens": 144,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0020.py\"}",
+                  "is_error": false,
+                  "output_tokens": 81,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0019.py\"}",
+                  "is_error": false,
+                  "output_tokens": 116,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0022.py\"}",
+                  "is_error": false,
+                  "output_tokens": 69,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0023.py\"}",
+                  "is_error": false,
+                  "output_tokens": 217,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 100, \"pattern\": \"from freezegun\\\\.api import|import FakeDatetime|FakeDatetime\"}",
+                  "is_error": false,
+                  "output_tokens": 2252,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0120.py\"}",
+                  "is_error": false,
+                  "output_tokens": 52,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0125.py\"}",
+                  "is_error": false,
+                  "output_tokens": 119,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0188.py\"}",
+                  "is_error": false,
+                  "output_tokens": 79,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0199.py\"}",
+                  "is_error": false,
+                  "output_tokens": 64,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0213.py\"}",
+                  "is_error": false,
+                  "output_tokens": 75,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0110.py\"}",
+                  "is_error": false,
+                  "output_tokens": 155,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0080.py\"}",
+                  "is_error": false,
+                  "output_tokens": 99,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 80, \"pattern\": \"class_decorator|ClassDecorator|freeze_time\\\\(\\\"2022-10-01\\\"\\\\)|2022-10-01\"}",
+                  "is_error": false,
+                  "output_tokens": 608,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0187.py\"}",
+                  "is_error": false,
+                  "output_tokens": 231,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0186.py\"}",
+                  "is_error": false,
+                  "output_tokens": 48,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0189.py\"}",
+                  "is_error": false,
+                  "output_tokens": 420,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0185.py\"}",
+                  "is_error": false,
+                  "output_tokens": 230,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 80, \"pattern\": \"from typing import .*Iterator|Iterator\\\\[\"}",
+                  "is_error": false,
+                  "output_tokens": 924,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0209.py\"}",
+                  "is_error": false,
+                  "output_tokens": 433,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0208.py\"}",
+                  "is_error": false,
+                  "output_tokens": 60,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0210.py\"}",
+                  "is_error": false,
+                  "output_tokens": 206,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0216.py\"}",
+                  "is_error": false,
+                  "output_tokens": 38,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0212.py\"}",
+                  "is_error": false,
+                  "output_tokens": 111,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0211.py\"}",
+                  "is_error": false,
+                  "output_tokens": 117,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0215.py\"}",
+                  "is_error": false,
+                  "output_tokens": 38,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0214.py\"}",
+                  "is_error": false,
+                  "output_tokens": 56,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0162.py\"}",
+                  "is_error": false,
+                  "output_tokens": 475,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0163.py\"}",
+                  "is_error": false,
+                  "output_tokens": 80,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0165.py\"}",
+                  "is_error": false,
+                  "output_tokens": 74,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0164.py\"}",
+                  "is_error": false,
+                  "output_tokens": 122,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0166.py\"}",
+                  "is_error": false,
+                  "output_tokens": 209,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0167.py\"}",
+                  "is_error": false,
+                  "output_tokens": 93,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0168.py\"}",
+                  "is_error": false,
+                  "output_tokens": 88,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0181.py\"}",
+                  "is_error": false,
+                  "output_tokens": 188,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0183.py\"}",
+                  "is_error": false,
+                  "output_tokens": 57,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0184.py\"}",
+                  "is_error": false,
+                  "output_tokens": 264,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0182.py\"}",
+                  "is_error": false,
+                  "output_tokens": 205,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0180.py\"}",
+                  "is_error": false,
+                  "output_tokens": 214,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"doc_0179.py\"}",
+                  "is_error": false,
+                  "output_tokens": 308,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"command\": \"find /var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23 -maxdepth 4 -type f ! -name \\\"doc_*.py\\\" ! -",
+                  "is_error": false,
+                  "output_tokens": 282,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"command\": \"find ../../baseline_r0 -type f ! -name \\\"doc_*.py\\\" -print; find ../.. -type f ! -name \\\"doc_*.py\\\" ! -name \\\"index.db\\\" -print",
+                  "is_error": false,
+                  "output_tokens": 84,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 80, \"pattern\": \"class Test\\\\w*Decorator|class Test\\\\w*Fixture|@pytest\\\\.fixture\"}",
+                  "is_error": false,
+                  "output_tokens": 583,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"command\": \"for f in doc_0056.py doc_0057.py doc_0064.py doc_0065.py doc_0221.py doc_0222.py doc_0223.py doc_0224.py doc_0225.py doc_0226.p",
+                  "is_error": false,
+                  "output_tokens": 110,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 60, \"pattern\": \"Changelog|CHANGELOG|1\\\\.5\\\\.1|1\\\\.5\\\\.0|Release\"}",
+                  "is_error": false,
+                  "output_tokens": 3,
+                  "status": "completed",
+                  "tool": "grep"
+                }
+              ],
+              "tool_output_by_tool": {
+                "glob": 7520,
+                "grep": 28953,
+                "read": 20918,
+                "shell": 3307
+              },
+              "tool_output_tokens": 60698,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_free_core_900_traces/core_spulec__freezegun_spulec__freezegun-576__ast_squeeze_organic_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 0.0,
+          "tokens_avg": {
+            "cache_read": 2204416.0,
+            "cache_write": 0.0,
+            "input": 220963.0,
+            "output": 5745.0,
+            "reasoning": 35775.0,
+            "total": 2466899.0
+          },
+          "tokens_total": {
+            "cache_read": 2204416,
+            "cache_write": 0,
+            "input": 220963,
+            "output": 5745,
+            "reasoning": 35775,
+            "total": 2466899
+          },
+          "tool_calls_avg": 127.0,
+          "tool_errors_total": 2,
+          "tool_output_by_tool": {
+            "glob": 7520,
+            "grep": 28953,
+            "read": 20918,
+            "shell": 3307
+          },
+          "tool_output_tokens_avg": 60698.0,
+          "tool_output_tokens_total": 60698
+        },
+        "baseline": {
+          "ast_squeeze_calls_avg": 0.0,
+          "ast_squeeze_used_rate": 0.0,
+          "cost_total": 0.0,
+          "elapsed_sec_avg": 411.3,
+          "elapsed_sec_total": 411.3,
+          "errors": [],
+          "failed_runs": 0,
+          "metrics": {
+            "hit_at_1": 0.0,
+            "hit_at_5": 0.0,
+            "mrr_at_5": 0.0,
+            "recall_at_5": 0.0
+          },
+          "pass_all_runs": {
+            "hit_at_1": false,
+            "hit_at_5": false,
+            "mrr_at_5": false,
+            "recall_at_5": false
+          },
+          "runs": [
+            {
+              "answer": "{\"files\": [\"doc_0222.py\", \"doc_0227.py\", \"doc_0221.py\", \"doc_0224.py\", \"doc_0226.py\"]}",
+              "ast_squeeze_calls": 0,
+              "ast_squeeze_tools": {},
+              "cost": 0.0,
+              "elapsed_sec": 411.3,
+              "error": null,
+              "metrics": {
+                "hit_at_1": 0.0,
+                "hit_at_5": 0.0,
+                "mrr_at_5": 0.0,
+                "recall_at_5": 0.0
+              },
+              "parse_errors": 0,
+              "predicted_files": [
+                "doc_0222.py",
+                "doc_0227.py",
+                "doc_0221.py",
+                "doc_0224.py",
+                "doc_0226.py"
+              ],
+              "quota_error": false,
+              "repeat": 0,
+              "returncode": 0,
+              "session_id": "ses_d71667b65ffeQO5Dixc2gj9O8t",
+              "skill_loaded": false,
+              "timed_out": false,
+              "tokens": {
+                "cache_read": 732160,
+                "cache_write": 0,
+                "input": 63262,
+                "output": 4965,
+                "reasoning": 17941,
+                "steps": 21,
+                "total": 818328
+              },
+              "tool_calls": 52,
+              "tool_counts": {
+                "grep": 11,
+                "read": 39,
+                "shell": 2
+              },
+              "tool_errors": 0,
+              "tool_errors_by_tool": {},
+              "tool_events": [
+                {
+                  "input_preview": "{\"command\": \"ls -la; find . -maxdepth 2 -type f | head -100\"}",
+                  "is_error": false,
+                  "output_tokens": 7623,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 100, \"pattern\": \"pytest|_pytest|fixture|hookimpl|hookspec\"}",
+                  "is_error": false,
+                  "output_tokens": 3006,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 903,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 712,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 338,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 508,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 100, \"pattern\": \"def decorate_class|class T|T2|from datetime|import inspect\"}",
+                  "is_error": false,
+                  "output_tokens": 2026,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.json\", \"limit\": 100, \"pattern\": \"fixture\"}",
+                  "is_error": false,
+                  "output_tokens": 3,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 100, \"pattern\": \"8\\\\.4|13479|_fixture_function|__pytest_wrapped__|_pytestfixturefunction|FixtureFunctionDefinit",
+                  "is_error": false,
+                  "output_tokens": 183,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 112,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 194,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 219,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 258,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"command\": \"for f in doc_*.py; do printf '%s: ' \\\"$f\\\"; head -1 \\\"$f\\\"; done\"}",
+                  "is_error": false,
+                  "output_tokens": 3803,
+                  "status": "completed",
+                  "tool": "shell"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 166,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 166,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 165,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 89,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 258,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 119,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 176,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 398,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 200, \"pattern\": \"pytest|fixture\"}",
+                  "is_error": false,
+                  "output_tokens": 3006,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 122,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 124,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 309,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 528,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 100, \"pattern\": \"1\\\\.5\\\\.|Changelog|CHANGELOG|Release|released\"}",
+                  "is_error": false,
+                  "output_tokens": 179,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 200, \"path\": \".\", \"pattern\": \"pytest\"}",
+                  "is_error": false,
+                  "output_tokens": 2896,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 100, \"pattern\": \"^def freeze_time|^def configure|^DEFAULT_IGNORE_LIST|^class Settings|^def reset_config|^def _p",
+                  "is_error": false,
+                  "output_tokens": 578,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 100, \"pattern\": \"_call_with_time_factory|decorate_generator_function|def decorate_callable\"}",
+                  "is_error": false,
+                  "output_tokens": 567,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 297,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 114,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 486,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 145,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 100, \"pattern\": \"tests/|test_[a-z_]+\\\\.py|freezegun/|\\\\.py`|\\\\.py\\\\b\"}",
+                  "is_error": false,
+                  "output_tokens": 635,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 88,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 86,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 154,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 84,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 96,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 122,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 183,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 177,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 278,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 120,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"include\": \"*.py\", \"limit\": 100, \"pattern\": \"from freezegun.api import FakeDatetime|from freezegun import freeze_time|import pytest\"}",
+                  "is_error": false,
+                  "output_tokens": 1488,
+                  "status": "completed",
+                  "tool": "grep"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 184,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 185,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 260,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 477,
+                  "status": "completed",
+                  "tool": "read"
+                },
+                {
+                  "input_preview": "{\"path\": \"/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/ast-squeeze-agentic-ztrhwm23/core_spulec__freezegun_spulec__freezegun-576",
+                  "is_error": false,
+                  "output_tokens": 144,
+                  "status": "completed",
+                  "tool": "read"
+                }
+              ],
+              "tool_output_by_tool": {
+                "grep": 14567,
+                "read": 9544,
+                "shell": 11426
+              },
+              "tool_output_tokens": 35537,
+              "trace_path": "/private/var/folders/cn/rrs2zxcn0xq7k4_qq7w62gp40000gn/T/agentic_free_core_900_traces/core_spulec__freezegun_spulec__freezegun-576__baseline_r0.jsonl"
+            }
+          ],
+          "runs_count": 1,
+          "skill_loaded_rate": 0.0,
+          "tokens_avg": {
+            "cache_read": 732160.0,
+            "cache_write": 0.0,
+            "input": 63262.0,
+            "output": 4965.0,
+            "reasoning": 17941.0,
+            "total": 818328.0
+          },
+          "tokens_total": {
+            "cache_read": 732160,
+            "cache_write": 0,
+            "input": 63262,
+            "output": 4965,
+            "reasoning": 17941,
+            "total": 818328
+          },
+          "tool_calls_avg": 52.0,
+          "tool_errors_total": 0,
+          "tool_output_by_tool": {
+            "grep": 14567,
+            "read": 9544,
+            "shell": 11426
+          },
+          "tool_output_tokens_avg": 35537.0,
+          "tool_output_tokens_total": 35537
+        }
+      },
+      "ast_squeeze_index_seconds_avg": {
+        "ast_squeeze_organic": 0.265,
+        "baseline": 0.0
+      },
+      "corpus_files": 227,
+      "dataset": "core_bench_l2",
+      "detail": "227 corpus documents",
+      "gold_files": [
+        "doc_0057.py"
+      ],
+      "query": "Freezegun breaks pytest fixture discovery starting pytest 8.4.0\nhttps://github.com/pytest-dev/pytest/issues/13479\n\nRecent pytest version changed fixture definitions and now freezegun is somehow incompatible with recent pytest.\n\nI don't know the internals of both projects, I'm just here to report. In our codebase we had similar issue to what was described in the linked issue from pytest repo.",
+      "query_id": "spulec__freezegun-576",
+      "source": "SWE-bench-Live/spulec__freezegun",
+      "task_id": "core_spulec__freezegun_spulec__freezegun-576"
+    }
+  ],
+  "usage_spent": {
+    "caps": {
+      "max_consecutive_errors": 2,
+      "max_cost_usd": 0.01,
+      "max_total_tokens": 6000000
+    },
+    "cost_usd": 0.0,
+    "tokens": 3285227
+  }
+}

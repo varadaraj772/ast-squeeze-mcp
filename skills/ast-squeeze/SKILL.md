@@ -1,11 +1,11 @@
 ---
 name: ast-squeeze
-description: Use ast-squeeze-mcp for token-minimal code navigation: search symbols, check blast radius and verdict, then read only the relevant symbol body. Prefer this over full-file reads or repository-wide grep.
+description: Use for structural code navigation and issue-to-edit localization: find symbol definitions, locate files to change for an issue or feature request, trace callers or callees, resolve ambiguous names, check change impact and blast radius, or search a large codebase without reading full files. For short exact literal lookups in small files, built-in grep is cheaper.
 ---
 
 # ast-squeeze
 
-Use this skill when you need to understand unfamiliar code, trace a bug across files, or estimate the impact of a change.
+Use this skill when you need to understand unfamiliar code, trace a call chain across files, or estimate the impact of a change. Do not invoke it only to search one literal string in a small workspace.
 
 ## Preconditions
 
@@ -16,11 +16,17 @@ Use this skill when you need to understand unfamiliar code, trace a bug across f
 index_repo(repo_path=".", force=false, min_free_ram_mb=512)
 ```
 
-Indexing is incremental. Query tools can auto-sync changed files when `auto_sync=true` (the default).
+Indexing is incremental. Query tools can auto-sync changed files when `auto_sync=true`.
 
-## Token-minimal workflow
+## Route by task
 
-Follow this order. Stop as soon as you have enough evidence.
+- Short literal query, exact string, small file set, or an obvious single file: use OpenCode built-in `grep`, `glob`, or `read` directly.
+- Symbol definition, ambiguous name, cross-file callers or callees, import-aware navigation, or blast radius: use ast-squeeze.
+- Long test, build, or log output: use `run_compact_cmd`; do not use it for `ls`, `find`, or `cat` as a search substitute.
+
+## Workflow
+
+Follow this order and stop when you have enough evidence.
 
 ### 1. Find the symbol
 
@@ -28,8 +34,9 @@ Follow this order. Stop as soon as you have enough evidence.
 search_symbols(query="billing validate token", kind=null, limit=10, mode="lexical")
 ```
 
-- Start with `mode="lexical"`. It is local, deterministic, and needs no model download.
-- Use `mode="hybrid"` only when lexical misses semantic matches and the optional `fastembed` extra is installed.
+- Query tools default to `response_format="concise"`, which returns essential fields. Request `"detailed"` only if you need scores, snippets, or rank metadata.
+- Use at most two `search_symbols` queries. Do not keep rephrasing the same query. If results are weak, inspect one candidate or fall back to built-in grep.
+- Start with `mode="lexical"`. Use `mode="hybrid"` only when lexical misses semantic matches and the optional `fastembed` extra is installed.
 - Prefer exact names or qualified names in later calls: `BillingService.validate`.
 
 ### 2. Measure the graph around it
@@ -64,10 +71,10 @@ Trust `resolution_tier`:
 ### 3. Read only the needed body
 
 ```text
-get_symbol_body(qualified_name="BillingService.validate", context_lines=2)
+get_symbol_body(qualified_name="BillingService.validate", context_lines=2, max_lines=160)
 ```
 
-Use a `symbol_id` from a graph result when names collide. The response is capped at 800 lines and 2 MiB.
+Use a `symbol_id` from a graph result when names collide. `max_lines` defaults to 160 and is capped at 800; request more only if the response is `truncated=true` and the full body is needed.
 
 ### 4. Compress terminal evidence
 
@@ -80,7 +87,7 @@ This strips ANSI, collapses repeated frames and logs, preserves error heads/tail
 ## Rules
 
 - Do not read full files to find a definition. Use `get_symbol_body`.
-- Do not run repository-wide `grep` first. Search the symbol index.
+- Do not run a repository-wide grep before checking whether a structural query fits. For simple literal lookups, built-in grep is appropriate.
 - Do not trust `NAME_FALLBACK` as proof of a call edge without checking the body.
 - If `stale=true`, the graph changed during the query. Re-run with `auto_sync=true`.
 - If `fallback_reason` is set on a hybrid search, the result came from lexical mode.

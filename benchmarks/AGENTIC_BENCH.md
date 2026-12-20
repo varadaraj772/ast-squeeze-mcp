@@ -1,0 +1,130 @@
+# Agentic Benchmark: CORE-Bench Level-2 and CoIR CoSQA through OpenCode
+
+> Status note: the paid-model post-fix rerun on 2026-12-18 was aborted after hitting the OpenCode Go 5-hour usage limit. Its incomplete local JSON is not committed and must not be used as a finished benchmark. The tables below preserve the original pre-fix run record; a full post-fix rerun is still required before citing post-fix results.
+>
+> Free-model post-fix validation on 2026-12-19 used `opencode-go/subq-savant-1.4-free` at **$0.00 reported cost**. A 2-task CoSQA subset (192 files per task) completed with both arms at Hit@1/Recall@5 = 1.0; baseline used 278,418 tokens and 17.5 tool calls/run, ast-squeeze organic used 457,834 tokens, 15.0 tool calls/run, and made ast-squeeze calls on 1/2 tasks. A 300 s bounded CORE-Bench run timed out on both arms (baseline 620,567 tokens, ast-squeeze organic 1,171,525 tokens, both 0 hits). Rerunning that CORE-Bench task with a 900 s timeout completed at $0.00 cost: baseline scored 0 (818,328 tokens, 52 tool calls, 411.3 s), while the organic arm scored Hit@1 = 1.0 (2,466,899 tokens, 127 tool calls, 630.9 s) but made **0 ast-squeeze calls**. That result therefore does not validate ast-squeeze usage or benefit; the organic model did not invoke the installed MCP tools. Raw evidence: `benchmarks/agentic_free_validation_coir.json`, `benchmarks/agentic_free_validation_core.json`, and `benchmarks/agentic_free_validation_core_900.json`. Full CORE-Bench validation still needs a free model that follows the skill instructions or an explicitly guided arm.
+
+Run date: 2026-12-18
+
+Harness: OpenCode v2.1.4, `opencode run --standalone --format json --auto`, model `opencode-go/deepseek-v4.1-flash-fast`
+
+Tasks: 10 CORE-Bench Level-2 issue-to-edit tasks and 10 CoIR CoSQA test tasks
+
+Runs: 20 tasks x 2 arms = 40 runs, 0 failed runs, 1326.35 s total wall time
+
+Free-validation evidence JSON: `benchmarks/agentic_free_validation_coir.json`, `benchmarks/agentic_free_validation_core.json`, `benchmarks/agentic_free_validation_core_900.json`. The aborted paid rerun JSON is local-only and not committed.
+
+Harness script: `benchmarks/run_agentic_bench.py`
+
+Reproduce:
+
+```bash
+.venv/bin/python benchmarks/run_agentic_bench.py --output benchmarks/agentic_results.json
+```
+
+The harness defaults to the working free model (`opencode-go/subq-savant-1.4-free`) and refuses non-free models unless `--allow-metered-model` is passed explicitly. `opencode/deepseek-v4.1-flash-free` failed because the provider is signed out; `opencode-go/iceman-contributor-free` failed because every serving provider requires enabling data-training endpoints. Use `--dry-run` to inspect tasks and planned runs without calling a model.
+
+## Method
+
+Both arms use the same OpenCode version, model, standalone server mode, task text, workspace files, permissions, and answer format. Edits, web fetch, and web search are denied in both arms. The only differences are the tool guidance sentence and whether the ast-squeeze MCP server and skill are installed:
+
+- `baseline`: OpenCode built-in `glob`, `grep`, `read`, and `shell` tools, with prompt guidance to use them.
+- `ast_squeeze`: the same OpenCode harness plus the ast-squeeze MCP server and installed `ast-squeeze` skill, with prompt guidance to load the skill and use its MCP code navigation tools. The workspace index is built before each run; average pre-index time is 0.23 s per task and is excluded from agent token totals.
+
+CORE-Bench Level-2 tasks use selected Python repository corpora from `zhangfw123/CORE-Bench` under `data/LEVEL-2/`. Every corpus document is materialized as a `doc_XXXX.py` file, and qrels map the query to its gold document files. The agent must return up to 5 filenames.
+
+CoIR tasks use the first 10 positive qrels from the `CoIR-Retrieval/cosqa` test split. Each task workspace contains all 10 gold snippets plus 190 deterministic decoy snippets (seed 20261218), for 200 `doc_XXXX.py` files per task. The agent must identify the single gold snippet file.
+
+Scoring:
+
+- `Hit@1`: first predicted filename is a gold file.
+- `Hit@5`: at least one gold file appears in the top 5 predictions.
+- `Recall@5`: number of retrieved gold files in the top 5 divided by the total number of gold files. Tasks with more than 5 gold files cannot reach 1.0.
+- `MRR@5`: reciprocal rank of the first gold file in the top 5.
+- Tokens: sum of OpenCode `step_finish` token fields across all steps: input + cache read + cache write + output + reasoning. Cache reads are included because they reflect context processed by the model on every step. Cost is 0 for this OpenCode Go subscription and is not a dollar estimate.
+- Tool calls: OpenCode `tool_use` events. `ast-squeeze calls` counts direct ast-squeeze tool names and calls made inside Code Mode `tools["ast-squeeze"].<tool>(...)` snippets.
+
+## Overall results
+
+| Metric | Baseline | ast-squeeze | Change |
+| --- | ---: | ---: | ---: |
+| Tasks | 20 | 20 | |
+| Failed runs | 0 | 0 | |
+| Hit@1 | 0.8000 | 0.7500 | -0.0500 |
+| Hit@5 | 0.9000 | **1.0000** | **+0.1000** |
+| Recall@5 | 0.8292 | **0.9042** | **+0.0750** |
+| MRR@5 | 0.8375 | **0.8517** | +0.0142 |
+| Total tokens (all steps) | 6,329,104 | 6,211,159 | 1.86% fewer |
+| Avg tokens / task | 316,455.2 | 310,558.0 | 1.86% fewer |
+| Avg tool calls / task | 16.50 | **10.45** | **36.67% fewer** |
+| Avg ast-squeeze calls / task | 0.00 | 12.05 | |
+| Skill loaded rate | 0.00 | 1.00 | |
+| Avg elapsed sec / task | 38.16 | **27.44** | **28.09% lower** |
+
+## CORE-Bench Level-2 (10 tasks)
+
+| Metric | Baseline | ast-squeeze | Change |
+| --- | ---: | ---: | ---: |
+| Hit@1 | 0.7000 | 0.7000 | 0.0000 |
+| Hit@5 | 0.9000 | **1.0000** | **+0.1000** |
+| Recall@5 | 0.7583 | **0.8083** | **+0.0500** |
+| MRR@5 | 0.7750 | **0.8033** | +0.0283 |
+| Total tokens | 5,665,727 | **4,658,932** | **17.77% fewer** |
+| Avg tokens / task | 566,572.7 | 465,893.2 | 17.77% fewer |
+| Avg tool calls / task | 24.80 | **13.50** | **45.56% fewer** |
+| Avg ast-squeeze calls / task | 0.00 | 16.70 | |
+| Avg elapsed sec / task | 69.56 | **41.56** | **40.25% lower** |
+
+On the issue-to-edit tasks, ast-squeeze improved top-5 recall and reduced tool calls, processed tokens, and wall time. Hit@1 was unchanged: both arms ranked the same first file on the tasks where they agreed, and ast-squeeze sometimes ranked a gold document second instead of first while still recovering it in the top 5.
+
+## CoIR CoSQA test subset (10 tasks)
+
+| Metric | Baseline | ast-squeeze | Change |
+| --- | ---: | ---: | ---: |
+| Hit@1 | 0.9000 | 0.8000 | -0.1000 |
+| Hit@5 | 0.9000 | **1.0000** | **+0.1000** |
+| Recall@5 | 0.9000 | **1.0000** | **+0.1000** |
+| MRR@5 | 0.9000 | 0.9000 | 0.0000 |
+| Total tokens | **663,377** | 1,552,227 | 133.99% more |
+| Avg tokens / task | **66,337.7** | 155,222.7 | 133.99% more |
+| Avg tool calls / task | 8.20 | **7.40** | 9.76% fewer |
+| Avg ast-squeeze calls / task | 0.00 | 7.40 | |
+| Avg elapsed sec / task | **6.76** | 13.31 | 96.89% higher |
+
+The CoSQA subset has short natural-language queries and small single-function documents. Baseline `grep` and `read` already solved 9 of 10 tasks. ast-squeeze recovered the one baseline miss (`coir_q20107`) in the top 5 but ranked the gold snippet second on `coir_q20112`, so Hit@1 fell by 0.10 while Hit@5 rose by 0.10. Search and body tool calls also increased processed tokens on this subset. The overall token result is nearly flat because the CORE-Bench reduction is mostly offset by CoSQA overhead.
+
+## Per-task details
+
+Each cell shows `Hit@1 / Recall@5`, total tokens, and tool calls.
+
+| Task | Files | Gold | Base H@1/R@5 | Base tokens | Base tools | Ast H@1/R@5 | Ast tokens | Ast tools |
+| --- | ---: | ---: | :---: | ---: | ---: | :---: | ---: | ---: |
+| `core_spulec__freezegun_spulec__freezegun-576` | 227 | 1 | 0/0.00 | 310,583 | 31 | 0/1.00 | 637,236 | 20 |
+| `core_spulec__freezegun_spulec__freezegun-582` | 227 | 4 | 1/0.75 | 330,891 | 39 | 1/0.25 | 180,252 | 9 |
+| `core_cyclotruc__gitingest_cyclotruc__gitingest-115` | 331 | 1 | 0/1.00 | 1,608,427 | 41 | 0/1.00 | 642,350 | 19 |
+| `core_cyclotruc__gitingest_cyclotruc__gitingest-134` | 331 | 1 | 0/1.00 | 674,380 | 19 | 0/1.00 | 678,859 | 15 |
+| `core_jazzband__tablib_jazzband__tablib-613` | 427 | 1 | 1/1.00 | 883,038 | 35 | 1/1.00 | 468,955 | 15 |
+| `core_psf__requests_psf__requests-6644` | 657 | 1 | 1/1.00 | 111,560 | 8 | 1/1.00 | 257,578 | 9 |
+| `core_MechanicalSoup__MechanicalSoup_MechanicalSoup__MechanicalSoup-455` | 232 | 2 | 1/1.00 | 421,578 | 21 | 1/1.00 | 470,963 | 14 |
+| `core_scrapy_scrapy-plugins__scrapy-splash-324` | 179 | 6 | 1/0.33 | 769,973 | 24 | 1/0.33 | 1,056,494 | 20 |
+| `core_theskumar__python_theskumar__python-dotenv-563` | 136 | 1 | 1/1.00 | 101,103 | 10 | 1/1.00 | 152,982 | 8 |
+| `core_django__asgiref_django__asgiref-523` | 230 | 2 | 1/0.50 | 454,194 | 20 | 1/0.50 | 113,263 | 6 |
+| `coir_q20105` | 200 | 1 | 1/1.00 | 8,017 | 2 | 1/1.00 | 132,369 | 8 |
+| `coir_q20106` | 200 | 1 | 1/1.00 | 184,069 | 15 | 1/1.00 | 218,515 | 8 |
+| `coir_q20107` | 200 | 1 | 0/0.00 | 76,435 | 10 | 0/1.00 | 639,563 | 21 |
+| `coir_q20108` | 200 | 1 | 1/1.00 | 24,123 | 5 | 1/1.00 | 33,676 | 3 |
+| `coir_q20109` | 200 | 1 | 1/1.00 | 70,073 | 7 | 1/1.00 | 72,364 | 5 |
+| `coir_q20110` | 200 | 1 | 1/1.00 | 75,262 | 8 | 1/1.00 | 133,778 | 8 |
+| `coir_q20111` | 200 | 1 | 1/1.00 | 36,594 | 5 | 1/1.00 | 66,029 | 5 |
+| `coir_q20112` | 200 | 1 | 1/1.00 | 65,735 | 16 | 0/1.00 | 121,962 | 7 |
+| `coir_q20113` | 200 | 1 | 1/1.00 | 39,327 | 5 | 1/1.00 | 65,979 | 5 |
+| `coir_q20114` | 200 | 1 | 1/1.00 | 83,742 | 9 | 1/1.00 | 67,992 | 4 |
+
+## Limitations
+
+- This is a small, local subset (10 + 10 tasks, one model, one run per cell), not the full CORE-Bench or CoIR leaderboards.
+- CORE-Bench documents are corpus chunks materialized as files, not a full checked-out repository with tests and build tooling. The task measures issue-to-file localization, not end-to-end code editing.
+- The CoIR subset is CoSQA only, with 200 snippets per workspace (10 gold + 190 decoys). It does not cover the other CoIR task families or larger corpora.
+- The arms use identical task text but different tool guidance sentences so each arm exercises its intended workflow. Model and workspace contents are otherwise identical.
+- Token counts include cache reads and reflect processed context volume, not billed dollar cost.
+- The earlier local retrieval and generated multi-hop benchmarks in the main README measure direct retrieval functions or direct MCP calls. They are not agentic OpenCode runs and should not be presented as such.

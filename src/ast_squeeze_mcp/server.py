@@ -11,11 +11,12 @@ import threading
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from pydantic import BaseModel, Field
+from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field, PrivateAttr, model_serializer
 
 from . import __version__
 from .compressor import compress_terminal_output_result, count_tokens
@@ -26,7 +27,32 @@ from .search import hybrid_search
 
 MAX_COMMAND_BYTES = 4 * 1024 * 1024
 MAX_BODY_LINES = 800
+DEFAULT_BODY_LINES = 160
+CONCISE_TEXT_CHARS = 160
+ResponseFormat = Literal["concise", "detailed"]
 _SYNC_LOCK = threading.Lock()
+
+# Conservative MCP tool hints. Query tools default to auto_sync=true, so they
+# can write the local index and are not advertised as read-only. index_repo
+# only updates the local cache and does not modify source files.
+_READ_ONLY = ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=False,
+)
+_INDEX_WRITE = ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=False,
+)
+_SHELL = ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=True,
+    idempotentHint=False,
+    openWorldHint=True,
+)
 
 
 # --------------------------------------------------------------------------- models
@@ -66,6 +92,25 @@ class SymbolHit(BaseModel):
     doc_snippet: str = ""
     lexical_rank: int | None = None
     dense_rank: int | None = None
+    _concise: bool = PrivateAttr(default=False)
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: Any, info: Any) -> Any:
+        data = handler(self)
+        if not self._concise:
+            return data
+        keys = (
+            "id",
+            "name",
+            "qualified_name",
+            "kind",
+            "file_path",
+            "start_line",
+            "end_line",
+            "signature",
+            "docstring",
+        )
+        return {key: data[key] for key in keys if key in data and data[key] not in ("", None)}
 
 
 class SearchSymbolsResult(BaseModel):
@@ -299,11 +344,17 @@ def _attach_tokens_saved(database: Database, model: BaseModel, paths: set[str]) 
     return model.model_copy(update={"tokens_saved": saved})
 
 
-def _symbol_hit(row: dict[str, Any]) -> SymbolHit:
+def _symbol_hit(row: dict[str, Any], *, concise: bool = False) -> SymbolHit:
     docstring = str(row.get("docstring") or "")
-    if len(docstring) > 500:
+    signature = str(row.get("signature") or "")
+    if concise:
+        if len(docstring) > CONCISE_TEXT_CHARS:
+            docstring = docstring[:CONCISE_TEXT_CHARS] + "... [truncated]"
+        if len(signature) > CONCISE_TEXT_CHARS:
+            signature = signature[:CONCISE_TEXT_CHARS] + "... [truncated]"
+    elif len(docstring) > 500:
         docstring = docstring[:500] + "... [truncated]"
-    return SymbolHit(
+    hit = SymbolHit(
         id=int(row["id"]),
         name=str(row["name"]),
         qualified_name=str(row["qualified_name"]),
@@ -311,13 +362,15 @@ def _symbol_hit(row: dict[str, Any]) -> SymbolHit:
         file_path=str(row["file_path"]),
         start_line=int(row["start_line"]),
         end_line=int(row["end_line"]),
-        signature=str(row.get("signature") or ""),
+        signature=signature,
         docstring=docstring,
         score=float(row.get("score") or 0.0),
-        doc_snippet=str(row.get("doc_snippet") or ""),
+        doc_snippet="" if concise else str(row.get("doc_snippet") or ""),
         lexical_rank=(int(row["lexical_rank"]) if row.get("lexical_rank") is not None else None),
         dense_rank=int(row["dense_rank"]) if row.get("dense_rank") is not None else None,
     )
+    hit._concise = concise
+    return hit
 
 
 def _caller_hit(row: dict[str, Any]) -> CallerHit:
@@ -398,13 +451,19 @@ def create_server(
             "Incremental AST call-graph indexer and deterministic context compressor. "
             "Call index_repo once per working tree, then use search_symbols / "
             "get_symbol_body / find_callers / find_callees / analyze_blast_radius for "
-            "token-efficient code retrieval. run_compact_cmd executes shell commands "
-            "in the given cwd and returns compressed output; treat it as a local tool "
-            "with the same trust level as a terminal."
+            "token-efficient code retrieval. When the ast-squeeze skill is installed, load it "
+            "before structural code navigation. Query tools default to response_format='concise'; "
+            "request 'detailed' only when scores, snippets, or ranks are needed. Prefer "
+            "built-in grep/glob for short exact literal lookups in small files, and use "
+            "search_symbols for symbols and graph queries. Keep search_symbols to one or two "
+            "queries before reading a body. run_compact_cmd executes shell commands in the "
+            "given cwd and returns compressed output; use it for test/build/log output, not "
+            "for file listing or code search. Treat it as a local tool with the same trust "
+            "level as a terminal."
         ),
     )
 
-    @server.tool()
+    @server.tool(annotations=_INDEX_WRITE)
     def index_repo(
         repo_path: str = ".",
         force: bool = False,
@@ -420,16 +479,19 @@ def create_server(
             raise ToolError(str(exc)) from exc
         return IndexRepoResult(**result.as_dict())
 
-    @server.tool()
+    @server.tool(annotations=_INDEX_WRITE)
     def search_symbols(
         query: str,
         kind: str | None = None,
-        limit: int = 15,
+        limit: int = 10,
         mode: str = "lexical",
         auto_sync: bool = True,
+        response_format: ResponseFormat = "concise",
     ) -> SearchSymbolsResult:
         """Search symbols through FTS5 BM25 (default) or optional local hybrid RRF.
-        ``auto_sync`` refreshes dirty files before querying."""
+        ``response_format='concise'`` (default) returns the essential location fields;
+        use ``'detailed'`` for scores, snippets, and rank metadata. ``auto_sync``
+        refreshes dirty files before querying."""
         mode = mode.strip().lower()
         if mode not in {"lexical", "hybrid"}:
             raise ToolError("mode must be 'lexical' or 'hybrid'")
@@ -443,7 +505,7 @@ def create_server(
             fallback_reason = hybrid.fallback_reason
         else:
             rows = db.search_symbols(query, kind=kind, limit=limit)
-        hits = [_symbol_hit(row) for row in rows]
+        hits = [_symbol_hit(row, concise=response_format == "concise") for row in rows]
         return SearchSymbolsResult(
             query=query,
             kind=kind,
@@ -456,14 +518,16 @@ def create_server(
             sync_ms=sync.scan_ms,
         )
 
-    @server.tool()
+    @server.tool(annotations=_READ_ONLY)
     def get_symbol_body(
         symbol_id: int | None = None,
         qualified_name: str | None = None,
         context_lines: int = 2,
+        max_lines: int = DEFAULT_BODY_LINES,
     ) -> SymbolBodyResult:
         """Return a bounded source slice for a symbol. Provide exactly one of symbol_id
-        or qualified_name. Falls back to name matching when the qualified name is unique."""
+        or qualified_name. Falls back to name matching when the qualified name is unique.
+        ``max_lines`` defaults to 160 and is capped at 800."""
         if (symbol_id is None) == (qualified_name is None):
             raise ToolError("Provide exactly one of symbol_id or qualified_name")
 
@@ -490,11 +554,12 @@ def create_server(
         except (OSError, ValueError) as exc:
             raise ToolError(str(exc)) from exc
         context = max(0, min(int(context_lines), 50))
+        line_budget = max(1, min(int(max_lines), MAX_BODY_LINES))
         start = max(1, int(symbol["start_line"]) - context)
         end = min(len(lines), int(symbol["end_line"]) + context)
         truncated = False
-        if end - start + 1 > MAX_BODY_LINES:
-            end = start + MAX_BODY_LINES - 1
+        if end - start + 1 > line_budget:
+            end = start + line_budget - 1
             truncated = True
         code = "\n".join(lines[start - 1 : end])
         return SymbolBodyResult(
@@ -512,13 +577,18 @@ def create_server(
             ambiguous_matches=alternatives,
         )
 
-    @server.tool()
+    @server.tool(annotations=_INDEX_WRITE)
     def find_callers(
-        symbol_name: str, limit: int = 25, auto_sync: bool = True
+        symbol_name: str,
+        limit: int = 25,
+        auto_sync: bool = True,
+        response_format: ResponseFormat = "concise",
     ) -> FindCallersResult:
         """Find direct call sites using resolved edge IDs. Exact import targets are never
-        replaced by cross-module name collisions."""
+        replaced by cross-module name collisions. ``response_format='concise'`` (default)
+        compacts matched symbols."""
         sync = _sync_before_query(db, resource_limits, auto_sync)
+        concise = response_format == "concise"
         matched = db.symbol_index_for_name(symbol_name, limit=20)
         if matched:
             rows = db.caller_rows_by_callee_ids([int(row["id"]) for row in matched], limit=limit)
@@ -540,7 +610,7 @@ def create_server(
         result = FindCallersResult(
             symbol_name=symbol_name,
             found=bool(matched) or bool(callers),
-            matched_symbols=[_symbol_hit(row) for row in matched],
+            matched_symbols=[_symbol_hit(row, concise=concise) for row in matched],
             count=len(callers),
             callers=callers,
             verdict="INFO" if matched or callers else "NOT_FOUND",
@@ -552,12 +622,17 @@ def create_server(
         paths.update(str(row["file_path"]) for row in matched)
         return _attach_tokens_saved(db, result, paths)
 
-    @server.tool()
+    @server.tool(annotations=_INDEX_WRITE)
     def find_callees(
-        symbol_name: str, limit: int = 25, auto_sync: bool = True
+        symbol_name: str,
+        limit: int = 25,
+        auto_sync: bool = True,
+        response_format: ResponseFormat = "concise",
     ) -> FindCalleesResult:
-        """Find direct outgoing calls from a symbol and resolve them through the linker."""
+        """Find direct outgoing calls from a symbol and resolve them through the linker.
+        ``response_format='concise'`` (default) compacts matched symbols."""
         sync = _sync_before_query(db, resource_limits, auto_sync)
+        concise = response_format == "concise"
         matched = db.symbol_index_for_name(symbol_name, limit=20)
         callees: list[CalleeHit] = []
         if matched:
@@ -608,7 +683,7 @@ def create_server(
         result = FindCalleesResult(
             symbol_name=symbol_name,
             found=bool(matched),
-            matched_symbols=[_symbol_hit(row) for row in matched],
+            matched_symbols=[_symbol_hit(row, concise=concise) for row in matched],
             count=len(callees),
             callees=callees,
             verdict="INFO" if matched or callees else "NOT_FOUND",
@@ -620,15 +695,18 @@ def create_server(
         paths.update(str(row["file_path"]) for row in matched)
         return _attach_tokens_saved(db, result, paths)
 
-    @server.tool()
+    @server.tool(annotations=_INDEX_WRITE)
     def analyze_blast_radius(
         symbol_name: str,
         max_depth: int = 3,
         auto_sync: bool = True,
+        response_format: ResponseFormat = "concise",
     ) -> BlastRadiusResult:
         """BFS over resolved reverse edges; returns a SAFE/CAUTION/UNSAFE verdict and
-        excludes unresolved cross-module name collisions."""
+        excludes unresolved cross-module name collisions. ``response_format='concise'``
+        (default) compacts matched symbols."""
         sync = _sync_before_query(db, resource_limits, auto_sync)
+        concise = response_format == "concise"
         depth_limit = max(1, min(int(max_depth), 5))
         matched = db.symbol_index_for_name(symbol_name, limit=20)
         levels: list[BlastRadiusLevel] = []
@@ -673,7 +751,7 @@ def create_server(
         result = BlastRadiusResult(
             symbol_name=symbol_name,
             found=bool(matched),
-            matched_symbols=[_symbol_hit(row) for row in matched],
+            matched_symbols=[_symbol_hit(row, concise=concise) for row in matched],
             total_affected=total_affected,
             files_affected=len(files),
             levels=levels,
@@ -687,7 +765,7 @@ def create_server(
         paths.update(str(row["file_path"]) for row in matched)
         return _attach_tokens_saved(db, result, paths)
 
-    @server.tool()
+    @server.tool(annotations=_SHELL)
     async def run_compact_cmd(
         command: str,
         cwd: str = ".",
@@ -696,6 +774,16 @@ def create_server(
     ) -> RunCompactCmdResult:
         """Run a shell command in cwd, cap captured output at 4 MiB, and return
         deterministic compressed stdout+stderr within max_tokens. Requires local trust."""
+        if os.environ.get("AST_SQUEEZE_DISABLE_SHELL", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }:
+            raise ToolError(
+                "run_compact_cmd is disabled by AST_SQUEEZE_DISABLE_SHELL; "
+                "unset it to allow local shell execution"
+            )
         if not command.strip():
             raise ToolError("command must not be empty")
         if len(command) > 4_000:
@@ -761,7 +849,7 @@ def create_server(
             text=compression.text,
         )
 
-    @server.tool()
+    @server.tool(annotations=_READ_ONLY)
     def get_token_savings() -> TokenSavingsResult:
         """Return cumulative compression telemetry from SQLite."""
         return TokenSavingsResult(**db.compression_summary())
