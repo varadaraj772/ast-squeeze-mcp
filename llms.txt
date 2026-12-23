@@ -32,7 +32,7 @@ Official MCP Registry name: `io.github.varadaraj772/ast-squeeze-mcp`
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install https://github.com/varadaraj772/ast-squeeze-mcp/releases/download/v0.1.0/ast_squeeze_mcp-0.1.0-py3-none-any.whl
+pip install https://github.com/varadaraj772/ast-squeeze-mcp/releases/download/v0.2.0/ast_squeeze_mcp-0.2.0-py3-none-any.whl
 ast-squeeze-mcp install
 ast-squeeze-mcp index .
 ast-squeeze-mcp serve
