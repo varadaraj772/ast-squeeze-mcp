@@ -1,8 +1,17 @@
 # ast-squeeze-mcp
 
+[![CI](https://github.com/varadaraj772/ast-squeeze-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/varadaraj772/ast-squeeze-mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
+[![MCP](https://img.shields.io/badge/MCP-compatible-blueviolet.svg)](https://modelcontextprotocol.io/)
+
+**Local, zero-setup MCP context for coding agents with a session-level candidate audit.** No LSP fleet, daemon, hosted service, embedding API key, or cloud code index required.
+
 An MCP server that indexes a codebase into a SQLite/FTS5 symbol graph, resolves imports across files, and serves **symbol-level context slices** instead of whole files. It also compresses terminal output and JSON payloads deterministically before they enter an agent's context window.
 
 The problem: code agents usually retrieve context by reading whole files or grepping for text. That burns tokens, loses structure, and scales badly. `ast-squeeze-mcp` extracts definitions and import-aware call edges once, updates them incrementally by content hash, and answers structural queries with bounded slices.
+
+**Best fit:** small-to-medium engineering teams and enterprise platform teams that need private, zero-setup local context for coding agents in fresh, CI, sandbox, or small/medium workspaces—especially multi-file issue-to-edit localization with session-level candidate auditing so agents inspect surfaced candidates and do not drop relevant files from the final answer. It is not an LSP/refactoring replacement, full enterprise cross-repo search platform, or 100+ language graph. See [PRODUCT.md](PRODUCT.md) for positioning and [docs/ALTERNATIVES.md](docs/ALTERNATIVES.md) for an honest comparison with Serena, Sourcegraph, code-review-graph, codebase-memory-mcp, and Aider. AI/agent integrations can read [llms.txt](llms.txt).
 
 - Incremental Tree-sitter indexer for Python, TypeScript/TSX, and JavaScript.
 - Import-aware linker with `SAME_CLASS_OR_FILE`, `EXACT_IMPORT`, `NAME_FALLBACK`, `DYNAMIC_CALLBACK`, `DYNAMIC_ATTRIBUTE`, `EXTERNAL_OR_BUILTIN`, and `UNRESOLVED` tiers.
@@ -43,10 +52,19 @@ Indexing flow: walk → hash → skip unchanged → read one bounded file → pa
 
 Python 3.11+.
 
+Clone and install from GitHub (PyPI publication pending):
+
 ```bash
+git clone https://github.com/varadaraj772/ast-squeeze-mcp.git
 cd ast-squeeze-mcp
 python3 -m venv .venv
 source .venv/bin/activate
+pip install .                        # runtime server
+```
+
+For local development/tests:
+
+```bash
 pip install -e ".[dev]"              # tests + benchmark dependencies
 pip install -e ".[dev,hybrid]"       # optional fastembed hybrid search
 ```
@@ -105,7 +123,41 @@ ast-squeeze-mcp index /path/to/repo --db /path/to/index.db
 
 Default database path: `./.ast-squeeze/index.db`, overridable with `--db` or `AST_SQUEEZE_DB`. Paths stored in SQLite are absolute; moving a repository requires re-indexing.
 
-`ast-squeeze-mcp install` copies the skill to `.opencode/skills/ast-squeeze/SKILL.md`, writes the compact routing instruction `.opencode/ast-squeeze.md`, safely merges the `ast-squeeze` MCP server, instruction path, and `run_compact_cmd` `ask` permission into the project's `opencode.json`/`.jsonc` (preserving other settings and writing a `.bak` backup), and adds `.ast-squeeze/` to an existing `.gitignore`. Query tools auto-index the current workspace on the first `auto_sync=true` call when no index exists, so explicit `index` is optional; set `auto_sync=false` if you want to prevent writes until you index manually.
+`ast-squeeze-mcp install` copies the skill to `.opencode/skills/ast-squeeze/SKILL.md`, writes the compact routing instruction `.opencode/ast-squeeze.md`, safely merges the `ast-squeeze` MCP server (`codemode: false` for direct tools), instruction path, `run_compact_cmd` `ask` permission, and a deny rule preventing duplicate loading of the full `ast-squeeze` skill tool into the project's `opencode.json`/`.jsonc` (preserving other settings and writing a `.bak` backup), and adds `.ast-squeeze/` to an existing `.gitignore`. Query tools auto-index the current workspace on the first `auto_sync=true` call when no index exists, so explicit `index` is optional; set `auto_sync=false` if you want to prevent writes until you index manually.
+
+### Other MCP clients
+
+After `pip install .`, point any stdio MCP client at the installed executable. The workspace is the directory you launch the client from; `serve` accepts the database path through `--db` or `AST_SQUEEZE_DB` (default `./.ast-squeeze/index.db`).
+
+**Claude Code:**
+
+```bash
+claude mcp add ast-squeeze -- /absolute/path/to/ast-squeeze-mcp serve
+```
+
+**Generic MCP JSON (`mcpServers` clients such as Claude Desktop/Cursor-style configs):**
+
+```json
+{
+  "mcpServers": {
+    "ast-squeeze": {
+      "command": "/absolute/path/to/ast-squeeze-mcp",
+      "args": ["serve"],
+      "cwd": "."
+    }
+  }
+}
+```
+
+**Codex CLI (`~/.codex/config.toml`):**
+
+```toml
+[mcp_servers.ast-squeeze]
+command = "/absolute/path/to/ast-squeeze-mcp"
+args = ["serve"]
+```
+
+Use the absolute path from `which ast-squeeze-mcp` inside the same virtual environment. OpenCode users can use the one-command installer below, which also installs the bundled skill and compact project instructions.
 
 ### OpenCode configuration
 
@@ -170,24 +222,27 @@ The repository's local dogfood `opencode.json` uses `"effect": "ask"` for `ast-s
 
 ### MCP tool annotations
 
-Tools publish conservative MCP tool hints. Query tools default to `auto_sync=true` and can write the local index, so they are not advertised as read-only. `get_symbol_body` and `get_token_savings` are read-only.
+Tools publish conservative MCP tool hints. Query tools default to `auto_sync=true` and can write the local index, so they are not advertised as read-only. `get_symbol_body`, `get_file_slice`, `audit_candidates`, and `get_token_savings` are read-only.
 
 | Tool | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
 | --- | ---: | ---: | ---: | ---: |
 | `index_repo` | false | false | true | false |
 | `search_symbols` | false | false | true | false |
+| `search_files` | false | false | true | false |
 | `get_symbol_body` | true | false | true | false |
+| `get_file_slice` | true | false | true | false |
 | `find_callers` | false | false | true | false |
 | `find_callees` | false | false | true | false |
 | `analyze_blast_radius` | false | false | true | false |
 | `run_compact_cmd` | false | true | false | true |
+| `audit_candidates` | true | false | true | false |
 | `get_token_savings` | true | false | true | false |
 
 Clients should treat annotations as hints, not a security boundary. Pair them with OpenCode permissions and, where needed, `AST_SQUEEZE_DISABLE_SHELL=1`.
 
 ### Agent skill installation
 
-The bundled skill teaches task routing, the `search_symbols` → `analyze_blast_radius` → `get_symbol_body` workflow, and bounded use of `run_compact_cmd`. `install` copies the full skill to `.opencode/skills/ast-squeeze/SKILL.md`, writes a short routing instruction file to `.opencode/ast-squeeze.md`, and merges that instruction path into the project config so adoption does not depend on the model choosing the full skill tool on its own. The legacy `install-skill` command still prints an exact snippet; the skill is also packaged under `share/ast-squeeze-mcp/` for wheel installs:
+The bundled skill teaches task routing, the `search_symbols`/`search_files` → graph tools → `get_symbol_body`/`get_file_slice` workflow, final candidate auditing via `audit_candidates`, and bounded use of `run_compact_cmd`. `install` copies the full skill to `.opencode/skills/ast-squeeze/SKILL.md`, writes a short routing instruction file to `.opencode/ast-squeeze.md`, and merges that instruction path into the project config so adoption does not depend on the model choosing the full skill tool on its own. The legacy `install-skill` command still prints an exact snippet; the skill is also packaged under `share/ast-squeeze-mcp/` for wheel installs:
 
 ```bash
 ast-squeeze-mcp install-skill
@@ -226,26 +281,33 @@ All tools return Pydantic-validated structured content plus a JSON text block. E
 
 | Tool | Parameters | Return schema |
 | --- | --- | --- |
-| `index_repo` | `repo_path: str = "."`, `force: bool = False`, `min_free_ram_mb: int = 512` | `repo_root`, file/ symbol/ edge counts, skip and failure counters, `elapsed_sec`, `available_ram_mb`, `aborted`, `abort_reason`, `git_head`, `resolution_counts`, `errors[]` |
-| `search_symbols` | `query: str`, `kind: str \| None = None`, `limit: int = 10`, `mode: str = "lexical"`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `query`, `kind`, `count`, `results[]` (concise: `{id, name, qualified_name, kind, file_path, start_line, end_line, signature, docstring}`; detailed adds `score`, `doc_snippet`, `lexical_rank`, `dense_rank`), `mode`, `fallback_reason`, `stale`, `auto_synced`, `sync_ms` |
-| `get_symbol_body` | `symbol_id: int \| None = None`, `qualified_name: str \| None = None`, `context_lines: int = 2`, `max_lines: int = 160` | `symbol_id`, `name`, `qualified_name`, `kind`, `file_path`, `start_line`, `end_line`, `context_start`, `context_end`, `code`, `truncated`, `ambiguous_matches` (`max_lines` capped at 800) |
+| `index_repo` | `repo_path: str = "."`, `force: bool = False`, `min_free_ram_mb: int = 512` | `repo_root`, file/ symbol/ edge counts, skip and failure counters, `elapsed_sec`, `available_ram_mb`, `reused`, `aborted`, `abort_reason`, `git_head`, `resolution_counts`, `errors[]` |
+| `search_symbols` | `query: str`, `kind: str \| None = None`, `limit: int = 10`, `mode: str = "lexical"`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `query`, `kind`, `count`, `results[]` (concise: `{id, name, qualified_name, kind, file_path, start_line, end_line, signature, docstring}`, with repo-relative `file_path`; detailed adds `score`, `doc_snippet`, `lexical_rank`, `dense_rank`), `mode`, `fallback_reason`, `stale`, `auto_synced`, `sync_ms` |
+| `search_files` | `query: str`, `limit: int = 10`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `query`, `count`, `results[]` (concise: `{file_path, language, matched_in, snippet}`, repo-relative; detailed adds `score`, `content_chars`, `content_truncated`), `stale`, `auto_synced`, `sync_ms` |
+| `get_symbol_body` | `symbol_id: int \| None = None`, `qualified_name: str \| None = None`, `context_lines: int = 2`, `max_lines: int = 160` | `symbol_id`, `name`, `qualified_name`, `kind`, repo-relative `file_path`, `start_line`, `end_line`, `context_start`, `context_end`, `code`, `truncated`, `ambiguous_matches` (`max_lines` capped at 800) |
+| `get_file_slice` | `file_path: str`, `start_line: int = 1`, `end_line: int \| None = None`, `max_lines: int = 120`, `max_tokens: int = 1200` | repo-relative `file_path`, `start_line`, `end_line`, `total_lines`, `code`, `truncated`, `truncated_reason` (`max_lines` capped at 400; `max_tokens` capped at 4000) |
 | `find_callers` | `symbol_name: str`, `limit: int = 25`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `symbol_name`, `found`, `matched_symbols[]` (compacted by `response_format`), `count`, `callers[]`: `{symbol_id, name, qualified_name, kind, file_path, start_line, line_number, via_name, resolution_tier, callee_symbol_id}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `sync_ms` |
 | `find_callees` | `symbol_name: str`, `limit: int = 25`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `symbol_name`, `found`, `matched_symbols[]` (compacted by `response_format`), `count`, `callees[]`: `{callee_name, edge_type, line_number, resolved_symbol_id, resolved_qualified_name, resolved_file_path, resolution_tier}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `sync_ms` |
 | `analyze_blast_radius` | `symbol_name: str`, `max_depth: int = 3`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `symbol_name`, `found`, `matched_symbols[]` (compacted by `response_format`), `total_affected`, `files_affected`, `levels[]`: `{depth, count, symbols[]: {symbol_id, name, qualified_name, kind, file_path, via_name, resolution_tier, callee_symbol_id}}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `auto_synced`, `sync_ms` |
-| `run_compact_cmd` | `command: str`, `cwd: str = "."`, `timeout_sec: int = 30`, `max_tokens: int = 1500` | `command`, `cwd`, `exit_code`, `timed_out`, `duration_sec`, `raw_bytes`, `output_capped`, `compression`: `{raw_tokens, compressed_tokens, saved_tokens, saved_pct, truncated}`, `text` |
+| `run_compact_cmd` | `command: str`, `cwd: str = "."`, `timeout_sec: int = 30`, `max_tokens: int = 1500` | `exit_code`, `timed_out`, `truncated`, `text` (combined stdout and labelled stderr) |
+| `audit_candidates` | `selected_files: list[str] \| None = None` | `repo_root`, `surfaced[]`, `inspected[]`, `uninspected[]`, `selected[]`, `omitted_inspected[]`, `unsupported_selected[]`, `warnings[]`, `clean` |
 | `get_token_savings` | none | `runs`, `raw_tokens`, `compressed_tokens`, `saved_tokens`, `saved_pct`, `by_tool[]`, `recent[]` |
 
 Notes:
 
 - `search_symbols` defaults to `mode="lexical"`: zero model download, FTS5 BM25, then OR and `LIKE` fallbacks. `score` is BM25; lower is better. Empty queries return no rows.
-- Query tools default to `response_format="concise"` to reduce agent context tokens; pass `"detailed"` only when scores, snippets, or rank metadata are needed. Concise hits omit empty fields and duplicate doc snippets, and truncate long signature/docstring text to 160 characters.
-- `get_symbol_body` defaults to `max_lines=160` and truncates longer slices with `truncated=true`; request up to 800 lines only when needed.
+- Query tools default to `response_format="concise"` to reduce agent context tokens; pass `"detailed"` only when scores, snippets, or rank metadata are needed. Concise hits omit empty fields and duplicate doc snippets, return repo-relative paths, and truncate long signature/docstring text to 160 characters.
+- `search_symbols` searches only indexed symbols (names, qualified names, signatures, docstrings, bounded symbol context) and keeps its existing ranking. `search_files` is a separate additive interface over indexed file names, import lines, and a bounded 16,000-character source excerpt per file; it surfaces files with no symbols such as import-only files, setup/config chunks, and glue code. Queries use FTS5 with AND-first, OR-supplement natural-language/literal matching and concise bounded snippets.
+- `index_repo` detects an already-complete index whose file manifest and skipped-file cache are unchanged and returns `reused=true` without re-hashing, reparsing, or relinking. Incomplete/failed indexes are never reused; changed or deleted files fall back to the incremental update path.
+- `get_file_slice` reads a workspace-constrained line range from a text file, rejects path/symlink escapes outside the resolved active root, enforces the configured file-size cap plus `max_lines`/`max_tokens` limits, and reports `truncated_reason` (`line_limit` or `token_limit`). It is for source inspection without shell `sed`/`cat`.
+- `get_symbol_body` accepts `symbol_id`, `qualified_name`, or a matching pair for compatibility; conflicting pairs are rejected. `file.py::symbol` hints are supported for duplicate names. Ambiguous matches return candidate ids/paths, nonexistent names return a search hint, and `symbol_id` must be positive; `max_lines` caps at 800.
 - `mode="hybrid"` fuses BM25 and `fastembed` ranks with Reciprocal Rank Fusion (`1 / (60 + rank)`). It requires more than 1,024 MiB free RAM; failures fall back to lexical with `fallback_reason`.
 - `get_symbol_body` requires exactly one of `symbol_id` / `qualified_name`. Qualified names use nesting, e.g. `Engine.run`, `Calculator.add`. If the qualified name is not unique, `ambiguous_matches` reports the candidate count.
 - Call edges store the full receiver chain (`self.auth.validate`, `billing.validate`, `validate`) and are linked to a concrete `callee_symbol_id` when possible.
 - `find_callers` and `analyze_blast_radius` query resolved edge IDs, so an exact import target is not replaced by a same-named symbol in another module. `NAME_FALLBACK` and `UNRESOLVED` remain visible in the tier field.
 - `analyze_blast_radius` is a breadth-first walk over resolved reverse edges, depth-capped at 5.
-- `run_compact_cmd` executes a shell command with `start_new_session=True`, caps captured output at 4 MiB, kills the process group on timeout/overflow, and compresses stdout+stderr within `max_tokens`. It is a local terminal capability: only expose the server to workspaces you trust.
+- `run_compact_cmd` executes a shell command with `start_new_session=True`, caps captured stdout/stderr at 4 MiB each, kills the process group on timeout/overflow, labels stderr with `[stderr]` when present, and deterministically compresses long output within `max_tokens`. Short outputs bypass compression. Compression telemetry stays available through `get_token_savings`. It is a local terminal capability: only expose the server to workspaces you trust.
+- `audit_candidates` is a session-scoped retrieval-funnel check. It records files surfaced by `search_symbols`, `search_files`, `find_callers`, `find_callees`, and `analyze_blast_radius`, and files inspected via `get_symbol_body`/`get_file_slice`; explicit `index_repo` calls reset the audit. Pass your planned final filenames as `selected_files` to flag uninspected surfaced candidates, selected-but-uninspected files, and inspected-but-omitted files before answering.
 
 ---
 
@@ -334,7 +396,7 @@ search_symbols(query="where invoice totals are recomputed", mode="hybrid")
 | `qualified_name` | Nesting-aware name (`Class.method`, `outer.inner`) |
 | `kind` | `function`, `method`, `class`, `interface`, `type`, `enum` |
 | `enclosing_class` | Nearest class/interface/enum ancestor |
-| `file_path` | Absolute path |
+| `file_path` | Canonical absolute path in SQLite; tool responses use repo-relative paths under the active root |
 | `start_line`, `end_line` | 1-based definition span, including decorators |
 | `signature` | Normalized declaration head, capped at 500 chars |
 | `docstring` | Python docstring or leading JSDoc, capped at 1,000 chars |
@@ -342,11 +404,12 @@ search_symbols(query="where invoice totals are recomputed", mode="hybrid")
 ### Incremental cache
 
 - `files(path PK, sha256, mtime, size_bytes, language, indexed_at)`.
+- `file_search(id PK, file_path UNIQUE FK, file_name, language, imports, content, content_chars, content_truncated)` plus FTS5 `file_search_fts` over file name, formatted import lines, and a bounded 16,000-character source excerpt. Deletes/updates cascade with `files` and maintain FTS triggers.
 - Unchanged content hash + size → skip the file; mtime-only changes update the manifest without reparsing.
 - Changed file → delete its old file row (cascades symbols, edges, imports, embeddings), insert fresh rows.
 - Deleted file → remove its row; `ON DELETE CASCADE` plus FTS delete triggers purge search entries.
 - `force=True` reparses everything.
-- Schema v1, v2, and v3 databases migrate to v4 in place and force a re-index for import, binding, missing-internal, and link data.
+- Schema v1–v4 databases migrate to v5 in place, create file/import search tables, and force a re-index for link and search data.
 - A SHA-256 and size match is authoritative; mtime alone is never trusted for content changes.
 
 ### Ignored paths
@@ -369,7 +432,7 @@ Empty source files are indexed as manifest-only rows with no symbols, so they st
 | Batch size | 200 files | Commits in one transaction; also flushes at 20k symbols or 100k edges; `gc.collect()` after each batch |
 | SQLite page cache | 16 MiB | `PRAGMA cache_size = -16000`; `temp_store = MEMORY`; `mmap_size = 0`; WAL for writes |
 | Command capture | 4 MiB | `run_compact_cmd` kills the process group on overflow |
-| Body reads | 2 MiB / 160 lines default, 800 cap | `get_symbol_body` reads only the target file and bounds the slice with `max_lines` |
+| Body/file reads | 2 MiB / 160 lines default, 800 cap | `get_symbol_body`/`get_file_slice` read only target files; file slices default 120 lines, cap 400 lines and 4,000 tokens, with explicit truncation reasons |
 
 Streaming guarantees:
 
@@ -474,11 +537,12 @@ Results: `benchmarks/multihop_results.json`.
 # Inspect task selection and planned runs without calling a model
 .venv/bin/python benchmarks/run_agentic_bench.py --dry-run
 
-# Defaults to opencode-go/iceman-contributor-free (needs OpenCode >=2.5.1 and workspace data-training consent); caps tokens/cost and stops on quota errors
-.venv/bin/python benchmarks/run_agentic_bench.py --output benchmarks/agentic_results.json
+# Defaults to opencode-go/iceman-contributor-free (needs OpenCode >=2.5.1 and workspace data-training consent); caps tokens/cost and stops on quota errors.
+# Use a fresh output path; the harness refuses to overwrite existing outputs/traces without a matching checkpoint.
+.venv/bin/python benchmarks/run_agentic_bench.py --output benchmarks/agentic_results_local.json
 ```
 
-Raise `--max-total-tokens` and `--max-cost-usd` explicitly for a larger run. The tables below are from the original pre-fix run on 2026-12-18 with OpenCode v2.1.4 and `opencode-go/deepseek-v4.1-flash-fast`: 10 CORE-Bench Level-2 tasks (8 Python repositories, 136 to 657 documents each) plus 10 CoIR CoSQA test tasks (200 snippets per task: 10 gold + 190 deterministic decoys), 40 runs total, 0 failed runs. A paid post-fix rerun was aborted by the OpenCode Go quota; its incomplete raw JSON is local-only and not committed.
+The model is pinned only by alias (`opencode-go/iceman-contributor-free`); OpenCode does not expose an upstream model revision, provider request ID, or thinking-setting control, so treat results as alias-specific exploratory evidence rather than model-revision-independent confirmation. Raise `--max-total-tokens` and `--max-cost-usd` explicitly for a larger run. The tables below are from the original pre-fix run on 2026-12-18 with OpenCode v2.1.4 and `opencode-go/deepseek-v4.1-flash-fast`: 10 CORE-Bench Level-2 tasks (8 Python repositories, 136 to 657 documents each) plus 10 CoIR CoSQA test tasks (200 snippets per task: 10 gold + 190 deterministic decoys), 40 runs total, 0 failed runs. A paid post-fix rerun was aborted by the OpenCode Go quota; its incomplete raw JSON is local-only and not committed.
 
 Post-fix free-model validation on 2026-12-19 used `opencode-go/subq-savant-1.4-free` at $0.00 reported cost: the 2-task CoSQA subset completed with both arms at Hit@1/Recall@5 = 1.0 (baseline 278,418 tokens, 17.5 tool calls/run; ast-squeeze organic 457,834 tokens, 15.0 tool calls/run, ast-squeeze used on 1/2 tasks). A 300 s bounded CORE-Bench run timed out on both arms. Rerunning with a 900 s timeout completed: baseline scored 0 (818,328 tokens, 52 tools, 411.3 s) while the organic arm scored Hit@1 = 1.0 (2,466,899 tokens, 127 tools, 630.9 s) but made 0 ast-squeeze calls, so it does not validate ast-squeeze usage. Raw evidence: `benchmarks/agentic_free_validation_coir.json`, `benchmarks/agentic_free_validation_core.json`, and `benchmarks/agentic_free_validation_core_900.json`; details in `benchmarks/AGENTIC_BENCH.md`.
 
@@ -528,7 +592,7 @@ Indexed corpus: 16 files, 328 symbols, 2925 edges, 1.3 MiB on disk.
 .venv/bin/pytest -v
 ```
 
-82 tests cover:
+107 tests cover:
 
 - Python/TypeScript/JavaScript extraction, qualified names, signatures, docstrings, and bounded comment/string context search for issue localization.
 - GitHub Actions CI workflow (`.github/workflows/ci.yml`) for lint, dependency check, tests, package build, and installed-wheel smoke test.
@@ -539,14 +603,19 @@ Indexed corpus: 16 files, 328 symbols, 2925 edges, 1.3 MiB on disk.
 - Dynamic callback and dynamic attribute tiers.
 - CLI `doctor`, `unresolved`, and `explain-edge` diagnostics.
 - MCP tool annotations and the `AST_SQUEEZE_DISABLE_SHELL` kill switch.
-- Concise/detailed query response formats, compact payload reduction, and body `max_lines` limits.
-- Agentic benchmark scoring, prompt parity, quota detection, bootstrap intervals, and paired comparison math.
+- `search_symbols`/`search_files` concise and detailed response formats, repo-relative paths, compact payload reduction, and body/file-slice limits.
+- File/import FTS retrieval for symbol-less files, natural-language/literal queries, stale update/delete consistency, and bounded snippets.
+- `get_file_slice` line/token caps, explicit truncation metadata, workspace containment/path-symlink rejection, range validation, and file-size limits.
+- `get_symbol_body` compatibility/validation: matching `symbol_id`+`qualified_name`, conflicts, positive-id errors, `file.py::symbol` hints, ambiguity candidates, and search-hint errors.
+- `run_compact_cmd` lean schema, short-output compression bypass, stdout/stderr labeling, exit status, truncation/cap behavior, timeout, and safety kill switch.
+- `index_repo` complete-index reuse, skipped-file cache invalidation, stale/incomplete rebuilds, and incremental update correctness.
+- Agentic benchmark scoring, prompt parity, quota detection, hierarchical repeated-measures bootstrap intervals, incomplete-pair exclusion, manifests, trace checksums, model-identity limitation capture, overwrite protection, and checkpoint/resume without duplicate runs.
 - Installed-wheel skill data, legacy skill installation, and one-command OpenCode installer merging JSON/JSONC safely.
 - First-query automatic workspace indexing with explicit `auto_sync=false` opt-out.
 - Resolution tier precedence and rejection of cross-module collisions.
 - Incremental skip, forced reindex, modified-file replacement, deleted-file purge, empty-file manifest persistence.
 - Deleted local module imports remain internal `UNRESOLVED`, not third-party external.
-- Schema v1, v2, and v3 to v4 migration and forced re-index.
+- Schema v1–v4 to v5 migration and forced re-index including file/import FTS tables.
 - Multi-root deletion scoping and row-capped batch flushing.
 - End-to-end auto-sync for signature edits, barrel-added calls, and deletions.
 - CLI skill installer and `.gitignore` protection without git commands.

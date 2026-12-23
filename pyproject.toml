@@ -5,22 +5,48 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ast-squeeze-mcp"
 version = "0.1.0"
-description = "Incremental AST call-graph indexer and deterministic context compressor exposed as an MCP server."
+description = "Local MCP server for coding agents: zero-setup AST/file search, call graph, bounded context slices, and multi-file candidate audit (Python/TS/JS)."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 authors = [{ name = "ast-squeeze-mcp contributors" }]
-keywords = ["mcp", "tree-sitter", "code-search", "context-compression", "sqlite"]
+keywords = [
+  "mcp",
+  "model-context-protocol",
+  "coding-agents",
+  "code-search",
+  "code-navigation",
+  "issue-localization",
+  "candidate-audit",
+  "tree-sitter",
+  "ast",
+  "call-graph",
+  "local-first",
+  "opencode",
+  "claude-code",
+  "codex",
+  "context-compression",
+  "sqlite",
+]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Topic :: Software Development :: Libraries :: Python Modules",
+  "Topic :: Software Development :: Quality Assurance",
   "Topic :: Text Processing :: Indexing",
 ]
+
+[project.urls]
+Homepage = "https://github.com/varadaraj772/ast-squeeze-mcp"
+Repository = "https://github.com/varadaraj772/ast-squeeze-mcp"
+Issues = "https://github.com/varadaraj772/ast-squeeze-mcp/issues"
+Changelog = "https://github.com/varadaraj772/ast-squeeze-mcp/commits/main"
 dependencies = [
   "mcp>=2.0.0,<3",
   "pydantic>=2.10",

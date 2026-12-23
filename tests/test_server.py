@@ -10,7 +10,10 @@ from pathlib import Path
 import pytest
 from conftest import call_tool, call_tool_error
 
+import ast_squeeze_mcp.server as server_module
+from ast_squeeze_mcp.compressor import count_tokens
 from ast_squeeze_mcp.db import Database
+from ast_squeeze_mcp.memory import ResourceLimits
 from ast_squeeze_mcp.search import rrf_fuse
 from ast_squeeze_mcp.server import blast_verdict, create_server
 
@@ -21,11 +24,14 @@ def test_lists_exact_tool_surface(server):
     assert names == {
         "index_repo",
         "search_symbols",
+        "search_files",
         "get_symbol_body",
+        "get_file_slice",
         "find_callers",
         "find_callees",
         "analyze_blast_radius",
         "run_compact_cmd",
+        "audit_candidates",
         "get_token_savings",
     }
     index_tool = next(tool for tool in tools if tool.name == "index_repo")
@@ -34,19 +40,39 @@ def test_lists_exact_tool_surface(server):
         "force",
         "min_free_ram_mb",
     }
+    search_files_tool = next(tool for tool in tools if tool.name == "search_files")
+    assert set(search_files_tool.input_schema["properties"]) == {
+        "query",
+        "limit",
+        "auto_sync",
+        "response_format",
+    }
+    slice_tool = next(tool for tool in tools if tool.name == "get_file_slice")
+    assert set(slice_tool.input_schema["properties"]) == {
+        "file_path",
+        "start_line",
+        "end_line",
+        "max_lines",
+        "max_tokens",
+    }
     annotations = {tool.name: tool.annotations for tool in tools}
     expected_read_only = {
         "get_symbol_body": True,
+        "get_file_slice": True,
+        "audit_candidates": True,
         "get_token_savings": True,
     }
     for name in (
         "index_repo",
         "search_symbols",
+        "search_files",
         "get_symbol_body",
+        "get_file_slice",
         "find_callers",
         "find_callees",
         "analyze_blast_radius",
         "run_compact_cmd",
+        "audit_candidates",
         "get_token_savings",
     ):
         annotation = annotations[name]
@@ -63,6 +89,9 @@ def test_lists_exact_tool_surface(server):
             assert annotation.open_world_hint is False
     for tool in tools:
         assert tool.description
+    search_files_description = " ".join(search_files_tool.description.split())
+    assert "inspect plausible hits" in search_files_description
+    assert "near-duplicate queries" in search_files_description
 
 
 def test_index_search_and_body_roundtrip(server, repo: Path):
@@ -75,6 +104,7 @@ def test_index_search_and_body_roundtrip(server, repo: Path):
     assert search["count"] >= 1
     hit = next(item for item in search["results"] if item["name"] == "parse_config")
     assert hit["kind"] == "function"
+    assert hit["file_path"] == "pkg/core.py"
     assert "Parse a config file." in hit["docstring"]
 
     body = call_tool(server, "get_symbol_body", {"symbol_id": hit["id"], "context_lines": 1})
@@ -82,6 +112,7 @@ def test_index_search_and_body_roundtrip(server, repo: Path):
     assert body["context_start"] >= 1
     assert body["context_end"] >= body["end_line"]
     assert body["ambiguous_matches"] == 0
+    assert body["file_path"] == "pkg/core.py"
 
     typed = call_tool(
         server,
@@ -117,6 +148,9 @@ def test_concise_search_default_and_body_line_limit(server, repo: Path):
     detailed_hit = next(item for item in detailed["results"] if item["name"] == "parse_config")
     assert concise["count"] == detailed["count"]
     assert concise_hit["docstring"] == "Parse a config file."
+    assert concise_hit["file_path"] == "pkg/core.py"
+    assert detailed_hit["file_path"] == "pkg/core.py"
+    assert str(repo) not in json.dumps(concise)
     assert "score" not in concise_hit
     assert "doc_snippet" not in concise_hit
     assert "dense_rank" not in concise_hit
@@ -165,14 +199,414 @@ def test_first_query_without_auto_sync_stays_unindexed(server, repo: Path, monke
     assert result["count"] == 0
 
 
-def test_body_validation_errors(server, repo: Path):
+def test_search_files_finds_symbol_less_imports_and_content(
+    server, repo: Path
+):
+    (repo / "imports_only.py").write_text(
+        "import asyncio\n"
+        "import contextlib\n"
+        "import contextvars\n"
+        "import threading\n",
+        encoding="utf-8",
+    )
+    (repo / "setup_like.py").write_text(
+        "from setuptools import setup\n\n"
+        "setup(\n"
+        "    name='demo',\n"
+        "    version='0.1',\n"
+        "    install_requires=['scrapy>=2.4'],\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    (repo / "glue.py").write_text(
+        "def dict_hash(obj):\n"
+        "    \"\"\"Hash a mapping deterministically.\"\"\"\n"
+        "    return hashlib.sha1(to_bytes(repr(obj))).hexdigest()\n",
+        encoding="utf-8",
+    )
     call_tool(server, "index_repo", {"repo_path": str(repo)})
+
+    imports = call_tool(
+        server,
+        "search_files",
+        {"query": "contextlib contextvars threading"},
+    )
+    assert imports["count"] >= 1
+    import_hit = next(
+        hit for hit in imports["results"] if hit["file_path"] == "imports_only.py"
+    )
+    assert import_hit["language"] == "python"
+    assert "imports" in import_hit["matched_in"]
+    assert "contextlib" in import_hit["snippet"]
+    assert "score" not in import_hit
+    assert "content_chars" not in import_hit
+    assert str(repo) not in json.dumps(imports)
+
+    setup_hit = next(
+        hit
+        for hit in call_tool(
+            server,
+            "search_files",
+            {"query": "install_requires scrapy setup"},
+        )["results"]
+        if hit["file_path"] == "setup_like.py"
+    )
+    assert "content" in setup_hit["matched_in"]
+    assert "install_requires" in setup_hit["snippet"]
+    assert len(setup_hit["snippet"]) <= 200
+
+    assert_content = call_tool(
+        server,
+        "search_files",
+        {"query": "contextlib unknown_term_xyz"},
+    )
+    assert any(
+        hit["file_path"] == "imports_only.py"
+        for hit in assert_content["results"]
+    )
+
+    content = call_tool(
+        server,
+        "search_files",
+        {"query": "dict_hash hashlib to_bytes", "response_format": "detailed"},
+    )
+    content_hit = next(
+        hit for hit in content["results"] if hit["file_path"] == "glue.py"
+    )
+    assert "content" in content_hit["matched_in"]
+    assert "score" in content_hit
+    assert "content_chars" in content_hit
+    assert content_hit["content_truncated"] is False
+
+    by_name = call_tool(
+        server, "search_files", {"query": "imports_only.py", "limit": 5}
+    )
+    assert by_name["results"][0]["file_path"] == "imports_only.py"
+    assert "path" in by_name["results"][0]["matched_in"]
+    assert call_tool(server, "search_files", {"query": "   "})["count"] == 0
+
+    # Existing symbol retrieval and ranking behavior remain available.
+    symbols = call_tool(
+        server, "search_symbols", {"query": "parse config", "limit": 5}
+    )
+    symbol_hit = next(
+        item for item in symbols["results"] if item["name"] == "parse_config"
+    )
+    assert symbol_hit["qualified_name"] == "parse_config"
+    assert symbol_hit["file_path"] == "pkg/core.py"
+
+
+def test_search_files_autosync_updates_and_deletes_content(server, repo: Path):
+    imports_path = repo / "late_imports.py"
+    imports_path.write_text("import contextlib\n", encoding="utf-8")
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+    assert call_tool(server, "search_files", {"query": "contextlib"})["count"] == 1
+
+    imports_path.write_text(
+        "import contextlib\nimport sqlite3\nimport threading\n", encoding="utf-8"
+    )
+    refreshed = call_tool(server, "search_files", {"query": "sqlite3"})
+    assert refreshed["count"] == 1
+    assert refreshed["results"][0]["file_path"] == "late_imports.py"
+    assert refreshed["auto_synced"] is True
+    assert refreshed["stale"] is False
+
+    imports_path.write_text("import contextlib\n", encoding="utf-8")
+    removed = call_tool(server, "search_files", {"query": "sqlite3"})
+    assert removed["count"] == 0
+    assert removed["stale"] is False
+
+    imports_path.unlink()
+    assert call_tool(server, "search_files", {"query": "contextlib"})["count"] == 0
+
+
+def test_search_files_bounds_content_and_reports_truncated_index(
+    server, repo: Path
+):
+    head = "FILE_SEARCH_HEAD_MARKER " + "a" * 20_000
+    tail = "\nFILE_SEARCH_TAIL_MARKER = 1\n"
+    (repo / "long_glue.py").write_text(head + tail, encoding="utf-8")
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+
+    hit = call_tool(
+        server,
+        "search_files",
+        {"query": "FILE_SEARCH_HEAD_MARKER", "response_format": "detailed"},
+    )["results"][0]
+    assert hit["file_path"] == "long_glue.py"
+    assert hit["content_truncated"] is True
+    assert hit["content_chars"] == len(head + tail)
+    assert len(hit["snippet"]) <= 410
+
+    # Content beyond the indexed 16k excerpt is not silently claimed as indexed.
+    tail_result = call_tool(
+        server, "search_files", {"query": "FILE_SEARCH_TAIL_MARKER"}
+    )
+    assert tail_result["count"] == 0
+
+
+def test_get_file_slice_bounds_ranges_and_tokens(server, repo: Path):
+    target = repo / "pkg" / "lines.py"
+    target.write_text(
+        "line1\nline2\nline3\nline4\nline5\n",
+        encoding="utf-8",
+    )
+    empty = repo / "empty_lines.py"
+    empty.write_text("", encoding="utf-8")
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+
+    exact = call_tool(
+        server,
+        "get_file_slice",
+        {"file_path": "pkg/lines.py", "start_line": 2, "end_line": 4},
+    )
+    assert exact == {
+        "file_path": "pkg/lines.py",
+        "start_line": 2,
+        "end_line": 4,
+        "total_lines": 5,
+        "code": "line2\nline3\nline4",
+        "truncated": False,
+        "truncated_reason": None,
+    }
+    assert str(repo) not in json.dumps(exact)
+
+    absolute = call_tool(
+        server,
+        "get_file_slice",
+        {"file_path": str(target), "start_line": 1, "end_line": 1},
+    )
+    assert absolute["file_path"] == "pkg/lines.py"
+    assert absolute["code"] == "line1"
+
+    line_limited = call_tool(
+        server,
+        "get_file_slice",
+        {
+            "file_path": "pkg/lines.py",
+            "start_line": 1,
+            "end_line": 5,
+            "max_lines": 2,
+            "max_tokens": 100,
+        },
+    )
+    assert line_limited["code"] == "line1\nline2"
+    assert line_limited["end_line"] == 2
+    assert line_limited["truncated"] is True
+    assert line_limited["truncated_reason"] == "line_limit"
+
+    token_limited = call_tool(
+        server,
+        "get_file_slice",
+        {
+            "file_path": "pkg/lines.py",
+            "start_line": 1,
+            "end_line": 5,
+            "max_lines": 5,
+            "max_tokens": 10,
+        },
+    )
+    assert token_limited["truncated"] is True
+    assert token_limited["truncated_reason"] == "token_limit"
+    assert count_tokens(token_limited["code"]) <= 10
+    assert token_limited["end_line"] < 5
+
+    zero = call_tool(
+        server, "get_file_slice", {"file_path": "empty_lines.py"}
+    )
+    assert zero["total_lines"] == 0
+    assert zero["code"] == ""
+    assert zero["truncated"] is False
+
+
+def test_get_file_slice_validation_and_workspace_containment(
+    server, repo: Path, tmp_path: Path
+):
+    target = repo / "pkg" / "lines.py"
+    target.write_text("a\nb\nc\n", encoding="utf-8")
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+
+    def error(arguments: dict) -> str:
+        return call_tool_error(server, "get_file_slice", arguments).lower()
+
+    assert "must not be empty" in error({"file_path": " "})
+    assert "does not exist" in error({"file_path": "pkg/missing.py"})
+    assert "not a regular file" in error({"file_path": "pkg"})
+    assert "start_line must be" in error(
+        {"file_path": "pkg/lines.py", "start_line": 0}
+    )
+    assert "end_line must be" in error(
+        {"file_path": "pkg/lines.py", "start_line": 3, "end_line": 2}
+    )
+    assert "beyond file length" in error(
+        {"file_path": "pkg/lines.py", "start_line": 10}
+    )
+    assert "max_lines must be" in error(
+        {"file_path": "pkg/lines.py", "max_lines": 0}
+    )
+    assert "max_lines=401" in error(
+        {"file_path": "pkg/lines.py", "max_lines": 401}
+    )
+    assert "max_tokens must be" in error(
+        {"file_path": "pkg/lines.py", "max_tokens": 0}
+    )
+    assert "max_tokens=4001" in error(
+        {"file_path": "pkg/lines.py", "max_tokens": 4001}
+    )
+
+    outside = tmp_path / "secret.py"
+    outside.write_text("SECRET\n", encoding="utf-8")
+    assert "escapes" in error({"file_path": "../secret.py"})
+    assert "escapes" in error({"file_path": str(outside)})
+    link = repo / "pkg" / "escape.py"
+    link.symlink_to(outside)
+    assert "escapes" in error({"file_path": "pkg/escape.py"})
+
+    (repo / "pkg" / "big.py").write_text("x = '" + "a" * 100 + "'\n", encoding="utf-8")
+    small_limit_server = create_server(
+        database=Database(tmp_path / "slice.db"),
+        limits=ResourceLimits(max_file_bytes=8),
+    )
+    call_tool(small_limit_server, "index_repo", {"repo_path": str(repo)})
+    message = call_tool_error(
+        small_limit_server,
+        "get_file_slice",
+        {"file_path": "pkg/big.py"},
+    )
+    assert "exceeds max_file_bytes" in message
+
+
+def test_get_file_slice_requires_indexed_workspace(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    server = create_server(database=Database(tmp_path / "uninitialized.db"))
+    message = call_tool_error(
+        server, "get_file_slice", {"file_path": "some.py"}
+    )
+    assert "not indexed" in message.lower()
+
+
+def test_audit_candidates_tracks_funnel_and_selection(server, repo: Path):
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+    search_symbols = call_tool(
+        server, "search_symbols", {"query": "parse_config", "limit": 10}
+    )
+    assert any(hit["file_path"] == "pkg/core.py" for hit in search_symbols["results"])
+    call_tool(server, "search_files", {"query": "unique_util_marker", "limit": 5})
+
+    initial = call_tool(server, "audit_candidates", {})
+    assert initial["inspected"] == []
+    assert {"pkg/core.py", "pkg/util.py"}.issubset(set(initial["uninspected"]))
+    assert initial["clean"] is False
+    assert initial["warnings"]
+
+    call_tool(server, "get_file_slice", {"file_path": "pkg/util.py"})
+    checked = call_tool(
+        server,
+        "audit_candidates",
+        {"selected_files": ["pkg/util.py", "pkg/missing.py"]},
+    )
+    assert checked["inspected"] == ["pkg/util.py"]
+    assert checked["omitted_inspected"] == []
+    assert checked["unsupported_selected"] == ["pkg/missing.py"]
+    assert checked["clean"] is False
+    assert any("not inspected via ast-squeeze" in item for item in checked["warnings"])
+
+    # Explicit re-index resets the session's candidate audit.
+    call_tool(server, "index_repo", {"repo_path": str(repo), "force": True})
+    call_tool(server, "search_files", {"query": "unique_util_marker", "limit": 5})
+    call_tool(server, "get_file_slice", {"file_path": "pkg/util.py"})
+    clean = call_tool(
+        server, "audit_candidates", {"selected_files": ["pkg/util.py"]}
+    )
+    assert clean["surfaced"] == ["pkg/util.py"]
+    assert clean["inspected"] == ["pkg/util.py"]
+    assert clean["uninspected"] == []
+    assert clean["selected"] == ["pkg/util.py"]
+    assert clean["omitted_inspected"] == []
+    assert clean["unsupported_selected"] == []
+    assert clean["warnings"] == []
+    assert clean["clean"] is True
+
+
+def test_body_validation_errors_and_compatible_argument_forms(server, repo: Path):
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+    hit = next(
+        item
+        for item in call_tool(server, "search_symbols", {"query": "parse_config"})["results"]
+        if item["qualified_name"] == "parse_config"
+    )
+
     message = call_tool_error(server, "get_symbol_body", {})
-    assert "exactly one" in message.lower()
-    message = call_tool_error(server, "get_symbol_body", {"symbol_id": 1, "qualified_name": "x"})
-    assert "exactly one" in message.lower()
+    assert "provide symbol_id or qualified_name" in message.lower()
+    message = call_tool_error(server, "get_symbol_body", {"qualified_name": "   "})
+    assert "must not be empty" in message.lower()
+
+    matching_pair = call_tool(
+        server,
+        "get_symbol_body",
+        {"symbol_id": hit["id"], "qualified_name": "parse_config"},
+    )
+    assert matching_pair["qualified_name"] == "parse_config"
+    assert matching_pair["ambiguous_matches"] == 0
+
+    mismatch = call_tool_error(
+        server,
+        "get_symbol_body",
+        {"symbol_id": hit["id"], "qualified_name": "Engine.run"},
+    )
+    assert "does not match" in mismatch
+    assert "Omit one argument" in mismatch
+
     message = call_tool_error(server, "get_symbol_body", {"qualified_name": "does.not.exist"})
     assert "No symbol matching" in message
+    assert "search_symbols" in message
+
+    message = call_tool_error(server, "get_symbol_body", {"symbol_id": 0})
+    assert "No symbol with id=0" in message
+    assert "positive id" in message
+
+    path_hinted = call_tool(
+        server,
+        "get_symbol_body",
+        {"qualified_name": "pkg/core.py::Engine.run", "context_lines": 0},
+    )
+    assert path_hinted["qualified_name"] == "Engine.run"
+    wrong_path = call_tool_error(
+        server,
+        "get_symbol_body",
+        {"qualified_name": "web/app.ts::Engine.run"},
+    )
+    assert "No symbol matching" in wrong_path
+    assert "file 'web/app.ts'" in wrong_path
+
+    wrong_long_path = call_tool_error(
+        server,
+        "get_symbol_body",
+        {"qualified_name": "other/core.py::Engine.run"},
+    )
+    assert "other/core.py" in wrong_long_path
+
+
+def test_get_symbol_body_rejects_ambiguous_and_offers_actionable_error(
+    tmp_path: Path, server
+):
+    repo = tmp_path / "ambiguous"
+    repo.mkdir()
+    (repo / "a.py").write_text("def duplicate():\n    return 1\n", encoding="utf-8")
+    (repo / "b.py").write_text("def duplicate():\n    return 2\n", encoding="utf-8")
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+
+    message = call_tool_error(
+        server, "get_symbol_body", {"qualified_name": "duplicate"}
+    )
+    assert "Ambiguous qualified_name='duplicate'" in message
+    assert "a.py" in message and "b.py" in message
+    assert "symbol_ids" in message
+
+    hinted = call_tool(
+        server, "get_symbol_body", {"qualified_name": "b.py::duplicate"}
+    )
+    assert "return 2" in hinted["code"]
 
 
 def test_callers_callees_and_blast_radius(server, repo: Path):
@@ -231,15 +665,105 @@ def test_run_compact_cmd_and_telemetry(server, repo: Path, tmp_path: Path):
     )
     assert result["exit_code"] == 3
     assert result["timed_out"] is False
+    assert result["truncated"] is True
+    assert set(result) == {"exit_code", "timed_out", "truncated", "text"}
     assert "\x1b" not in result["text"]
     assert "[repeated 30x]" in result["text"]
     assert "ERROR: final failure" in result["text"]
-    assert result["compression"]["saved_tokens"] > 0
 
     savings = call_tool(server, "get_token_savings", {})
     assert savings["runs"] >= 1
     assert savings["saved_tokens"] > 0
     assert any(row["tool_name"] == "run_compact_cmd" for row in savings["by_tool"])
+
+
+def test_run_compact_cmd_short_output_skips_compressor(
+    monkeypatch, server, repo: Path
+):
+    def fail_compress(*args, **kwargs):
+        raise AssertionError("short output should not invoke compression")
+
+    monkeypatch.setattr(server_module, "compress_terminal_output_result", fail_compress)
+    result = call_tool(
+        server,
+        "run_compact_cmd",
+        {"command": "printf 'short output\\n'", "cwd": str(repo)},
+    )
+    assert set(result) == {"exit_code", "timed_out", "truncated", "text"}
+    assert result == {
+        "exit_code": 0,
+        "timed_out": False,
+        "truncated": False,
+        "text": "short output\n",
+    }
+
+    empty = call_tool(
+        server,
+        "run_compact_cmd",
+        {"command": "true", "cwd": str(repo)},
+    )
+    assert empty["exit_code"] == 0
+    assert empty["timed_out"] is False
+    assert empty["truncated"] is False
+    assert empty["text"] == ""
+
+
+def test_run_compact_cmd_preserves_stdout_stderr_and_exit_status(server, repo: Path):
+    script = (
+        "import sys; print('stdout-line'); print('stderr-line', file=sys.stderr); "
+        "sys.exit(7)"
+    )
+    command = f"{shlex.quote(sys.executable)} -c {shlex.quote(script)}"
+    result = call_tool(
+        server,
+        "run_compact_cmd",
+        {"command": command, "cwd": str(repo), "timeout_sec": 10},
+    )
+    assert result["exit_code"] == 7
+    assert result["timed_out"] is False
+    assert result["truncated"] is False
+    assert result["text"] == "stdout-line\n[stderr]\nstderr-line\n"
+
+
+def test_run_compact_cmd_output_cap_is_reported(monkeypatch, server, repo: Path):
+    monkeypatch.setattr(server_module, "MAX_COMMAND_BYTES", 128)
+    script = "import sys; sys.stdout.write('A' * 5000)"
+    command = f"{shlex.quote(sys.executable)} -c {shlex.quote(script)}"
+    result = call_tool(
+        server,
+        "run_compact_cmd",
+        {"command": command, "cwd": str(repo), "max_tokens": 100},
+    )
+    assert result["truncated"] is True
+    assert result["exit_code"] != 0
+    assert count_tokens(result["text"]) <= 140
+
+
+def test_run_compact_cmd_long_output_is_bounded(server, repo: Path):
+    script = (
+        "import sys\n"
+        "for _ in range(200): print('INFO repeated log line ' + 'x' * 40)\n"
+        "print('ERROR final failure')\n"
+    )
+    command = f"{shlex.quote(sys.executable)} -c {shlex.quote(script)}"
+    result = call_tool(
+        server,
+        "run_compact_cmd",
+        {"command": command, "cwd": str(repo), "max_tokens": 120},
+    )
+    assert result["exit_code"] == 0
+    assert result["truncated"] is True
+    assert "[repeated 200x]" in result["text"]
+    assert "ERROR final failure" in result["text"]
+    assert count_tokens(result["text"]) <= 140
+
+    tiny_budget = call_tool(
+        server,
+        "run_compact_cmd",
+        {"command": "printf '%s' '" + ("word " * 200) + "'", "cwd": str(repo), "max_tokens": 32},
+    )
+    assert tiny_budget["truncated"] is True
+    assert count_tokens(tiny_budget["text"]) <= 50
 
 
 def test_run_compact_cmd_timeout_and_validation(server, repo: Path, tmp_path: Path):
@@ -252,15 +776,27 @@ def test_run_compact_cmd_timeout_and_validation(server, repo: Path, tmp_path: Pa
         {"command": command, "cwd": str(repo), "timeout_sec": 1, "max_tokens": 100},
     )
     assert result["timed_out"] is True
-    assert result["duration_sec"] < 4.0
+    assert result["exit_code"] == -9
 
     message = call_tool_error(
         server, "run_compact_cmd", {"command": "echo hi", "cwd": str(repo / "nope")}
     )
     assert "not a directory" in message.lower()
 
+    file_path = repo / "not-a-dir.txt"
+    file_path.write_text("x", encoding="utf-8")
+    message = call_tool_error(
+        server, "run_compact_cmd", {"command": "echo hi", "cwd": str(file_path)}
+    )
+    assert "not a directory" in message.lower()
+
     message = call_tool_error(server, "run_compact_cmd", {"command": "   "})
     assert "must not be empty" in message.lower()
+
+    message = call_tool_error(
+        server, "run_compact_cmd", {"command": "x" * 4_001, "cwd": str(repo)}
+    )
+    assert "too long" in message.lower()
 
 
 def test_run_compact_cmd_can_be_disabled(monkeypatch, server, repo: Path):
@@ -281,6 +817,30 @@ def test_index_repo_enforces_ram_floor(server, repo: Path):
         {"repo_path": str(repo), "min_free_ram_mb": 10_000_000},
     )
     assert "Insufficient free RAM" in message
+
+
+def test_index_repo_reuses_up_to_date_index(server, repo: Path):
+    first = call_tool(server, "index_repo", {"repo_path": str(repo)})
+    assert first["reused"] is False
+    second = call_tool(server, "index_repo", {"repo_path": str(repo)})
+    assert second["reused"] is True
+    assert second["files_indexed"] == 0
+    assert second["files_unchanged"] >= 4
+    assert second["aborted"] is False
+
+    core = repo / "pkg" / "core.py"
+    core.write_text(
+        core.read_text(encoding="utf-8") + "\n\ndef fresh_reuse_marker():\n    return 1\n",
+        encoding="utf-8",
+    )
+    changed = call_tool(server, "index_repo", {"repo_path": str(repo)})
+    assert changed["reused"] is False
+    assert changed["files_indexed"] == 1
+    hit = call_tool(server, "search_symbols", {"query": "fresh_reuse_marker"})
+    assert hit["count"] == 1
+
+    forced = call_tool(server, "index_repo", {"repo_path": str(repo), "force": True})
+    assert forced["reused"] is False
 
 
 def test_auto_sync_refreshes_dirty_files(server, repo: Path):

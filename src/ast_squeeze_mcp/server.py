@@ -6,9 +6,9 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import signal
 import threading
-import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -19,7 +19,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field, PrivateAttr, model_serializer
 
 from . import __version__
-from .compressor import compress_terminal_output_result, count_tokens
+from .compressor import compress_terminal_output_result, count_tokens, strip_ansi
 from .db import Database, db_path_from_env
 from .indexer import Indexer
 from .memory import MemoryGuardError, ResourceLimits, check_available_ram
@@ -28,7 +28,16 @@ from .search import hybrid_search
 MAX_COMMAND_BYTES = 4 * 1024 * 1024
 MAX_BODY_LINES = 800
 DEFAULT_BODY_LINES = 160
+DEFAULT_FILE_SLICE_LINES = 120
+MAX_FILE_SLICE_LINES = 400
+DEFAULT_FILE_SLICE_TOKENS = 1200
+MAX_FILE_SLICE_TOKENS = 4000
 CONCISE_TEXT_CHARS = 160
+CONCISE_FILE_SNIPPET_CHARS = 180
+DETAILED_FILE_SNIPPET_CHARS = 400
+SHORT_OUTPUT_CHARS = 512
+SHORT_OUTPUT_TOKENS = 128
+FILE_TERM_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 ResponseFormat = Literal["concise", "detailed"]
 _SYNC_LOCK = threading.Lock()
 
@@ -71,6 +80,7 @@ class IndexRepoResult(BaseModel):
     batches_committed: int
     elapsed_sec: float
     available_ram_mb: int
+    reused: bool = False
     aborted: bool = False
     abort_reason: str | None = None
     git_head: str | None = None
@@ -125,6 +135,34 @@ class SearchSymbolsResult(BaseModel):
     sync_ms: float = 0.0
 
 
+class FileHit(BaseModel):
+    file_path: str
+    language: str
+    matched_in: list[str]
+    snippet: str
+    score: float = 0.0
+    content_chars: int = 0
+    content_truncated: bool = False
+    _detailed: bool = PrivateAttr(default=False)
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: Any, info: Any) -> Any:
+        data = handler(self)
+        if self._detailed:
+            return data
+        keys = ("file_path", "language", "matched_in", "snippet")
+        return {key: data[key] for key in keys if key in data}
+
+
+class SearchFilesResult(BaseModel):
+    query: str
+    count: int
+    results: list[FileHit]
+    stale: bool = False
+    auto_synced: bool = False
+    sync_ms: float = 0.0
+
+
 class SymbolBodyResult(BaseModel):
     symbol_id: int
     name: str
@@ -138,6 +176,16 @@ class SymbolBodyResult(BaseModel):
     code: str
     truncated: bool = False
     ambiguous_matches: int = 0
+
+
+class FileSliceResult(BaseModel):
+    file_path: str
+    start_line: int
+    end_line: int
+    total_lines: int
+    code: str
+    truncated: bool = False
+    truncated_reason: str | None = None
 
 
 class CallerHit(BaseModel):
@@ -221,23 +269,10 @@ class BlastRadiusResult(BaseModel):
     sync_ms: float = 0.0
 
 
-class CompressionStats(BaseModel):
-    raw_tokens: int
-    compressed_tokens: int
-    saved_tokens: int
-    saved_pct: float
-    truncated: bool
-
-
 class RunCompactCmdResult(BaseModel):
-    command: str
-    cwd: str
     exit_code: int
     timed_out: bool
-    duration_sec: float
-    raw_bytes: int
-    output_capped: bool
-    compression: CompressionStats
+    truncated: bool
     text: str
 
 
@@ -249,6 +284,18 @@ class TokenSavingsResult(BaseModel):
     saved_pct: float
     by_tool: list[dict[str, Any]]
     recent: list[dict[str, Any]]
+
+
+class CandidateAuditResult(BaseModel):
+    repo_root: str
+    surfaced: list[str]
+    inspected: list[str]
+    uninspected: list[str]
+    selected: list[str] | None = None
+    omitted_inspected: list[str] = Field(default_factory=list)
+    unsupported_selected: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    clean: bool = True
 
 
 # --------------------------------------------------------------------------- helpers
@@ -383,7 +430,103 @@ def _attach_tokens_saved(database: Database, model: BaseModel, paths: set[str]) 
     return model.model_copy(update={"tokens_saved": saved})
 
 
-def _symbol_hit(row: dict[str, Any], *, concise: bool = False) -> SymbolHit:
+def _file_terms(query: str) -> list[str]:
+    seen: set[str] = set()
+    terms: list[str] = []
+    for token in FILE_TERM_RE.findall(query):
+        lowered = token.lower()
+        if lowered not in seen:
+            seen.add(lowered)
+            terms.append(lowered)
+        if len(terms) >= 16:
+            break
+    return terms
+
+
+def _snippet_around_match(text: str, terms: list[str], max_chars: int) -> str:
+    if not text:
+        return ""
+    lowered = text.lower()
+    positions = [lowered.find(term) for term in terms if term and lowered.find(term) >= 0]
+    if not positions:
+        return re.sub(r"\s+", " ", text[:max_chars]).strip()
+    pos = min(positions)
+    start = max(0, pos - max(0, max_chars // 3))
+    end = min(len(text), start + max_chars)
+    if end - start < max_chars:
+        start = max(0, end - max_chars)
+    segment = re.sub(r"\s+", " ", text[start:end]).strip()
+    prefix = "... " if start > 0 else ""
+    suffix = " ..." if end < len(text) else ""
+    budget = max(0, max_chars - len(prefix) - len(suffix))
+    return f"{prefix}{segment[:budget].rstrip()}{suffix}"
+
+
+def _file_hit(
+    row: dict[str, Any],
+    query: str,
+    *,
+    detailed: bool = False,
+    repo_root: str | None = None,
+) -> FileHit:
+    terms = _file_terms(query)
+    query_lower = query.strip().lower()
+    fields = {
+        "path": str(row.get("file_name") or ""),
+        "imports": str(row.get("imports") or ""),
+        "content": str(row.get("content") or ""),
+    }
+    lowered = {name: value.lower() for name, value in fields.items()}
+    matched: list[str] = []
+    for name in ("path", "imports", "content"):
+        haystack = lowered[name]
+        if any(term in haystack for term in terms) or (
+            query_lower and query_lower in haystack
+        ):
+            matched.append(name)
+    if not matched:
+        matched = ["content"] if fields["content"] else ["path"]
+    snippet_source = fields.get(matched[0], "") or fields.get("content", "")
+    if "content" in matched and fields["content"]:
+        snippet_source = fields["content"]
+    elif "imports" in matched and fields["imports"]:
+        snippet_source = "\n".join(
+            line
+            for line in fields["imports"].splitlines()
+            if any(term in line.lower() for term in terms) or query_lower in line.lower()
+        ) or fields["imports"]
+    max_chars = (
+        DETAILED_FILE_SNIPPET_CHARS if detailed else CONCISE_FILE_SNIPPET_CHARS
+    )
+    hit = FileHit(
+        file_path=_display_path(str(row["file_path"]), repo_root),
+        language=str(row.get("language") or ""),
+        matched_in=matched,
+        snippet=_snippet_around_match(snippet_source, terms, max_chars),
+        score=round(float(row.get("score") or 0.0), 4),
+        content_chars=int(row.get("content_chars") or 0),
+        content_truncated=bool(row.get("content_truncated")),
+    )
+    hit._detailed = detailed
+    return hit
+
+
+def _display_path(file_path: str, repo_root: str | None) -> str:
+    """Return a repo-relative POSIX path when the file is under ``repo_root``."""
+    if not repo_root:
+        return file_path
+    try:
+        return Path(file_path).resolve().relative_to(Path(repo_root).resolve()).as_posix()
+    except (OSError, ValueError):
+        return file_path
+
+
+def _symbol_hit(
+    row: dict[str, Any],
+    *,
+    concise: bool = False,
+    repo_root: str | None = None,
+) -> SymbolHit:
     docstring = str(row.get("docstring") or "")
     signature = str(row.get("signature") or "")
     if concise:
@@ -398,7 +541,7 @@ def _symbol_hit(row: dict[str, Any], *, concise: bool = False) -> SymbolHit:
         name=str(row["name"]),
         qualified_name=str(row["qualified_name"]),
         kind=str(row["kind"]),
-        file_path=str(row["file_path"]),
+        file_path=_display_path(str(row["file_path"]), repo_root),
         start_line=int(row["start_line"]),
         end_line=int(row["end_line"]),
         signature=signature,
@@ -442,7 +585,81 @@ def _read_file_lines(path: Path, max_bytes: int) -> list[str]:
     return data.decode("utf-8", "replace").splitlines()
 
 
-async def _read_limited(stream: asyncio.StreamReader | None, cap: int) -> tuple[bytes, bool]:
+def _workspace_root(database: Database) -> Path:
+    active = database.active_root()
+    if not active:
+        raise ToolError(
+            "Workspace is not indexed; run index_repo or perform an auto-indexing query first"
+        )
+    root = Path(active).resolve()
+    if not root.is_dir():
+        raise ToolError(f"Workspace root no longer exists: {root}")
+    return root
+
+
+def _resolve_workspace_file(database: Database, file_path: str) -> tuple[Path, str]:
+    raw = (file_path or "").strip()
+    if not raw:
+        raise ToolError("file_path must not be empty")
+    if "\x00" in raw:
+        raise ToolError("file_path contains a NUL byte")
+    root = _workspace_root(database)
+    requested = Path(raw).expanduser()
+    candidate = requested.resolve() if requested.is_absolute() else (root / requested).resolve()
+    try:
+        relative = candidate.relative_to(root).as_posix()
+    except ValueError as exc:
+        raise ToolError(
+            f"file_path escapes the active workspace root: {file_path!r}"
+        ) from exc
+    if not candidate.exists():
+        raise ToolError(f"File does not exist in workspace: {relative}")
+    if not candidate.is_file():
+        raise ToolError(f"Path is not a regular file: {relative}")
+    return candidate, relative
+
+
+def _longest_prefix_within_tokens(text: str, budget: int) -> str:
+    if budget <= 0 or not text:
+        return ""
+    low, high = 0, len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if count_tokens(text[:middle]) <= budget:
+            low = middle
+        else:
+            high = middle - 1
+    return text[:low]
+
+
+def _truncate_text_to_token_budget(text: str, max_tokens: int) -> str:
+    if max_tokens <= 0:
+        return ""
+    if count_tokens(text) <= max_tokens:
+        return text
+    marker = "\n... [truncated]"
+    if count_tokens(marker) >= max_tokens:
+        return _longest_prefix_within_tokens(text, max_tokens).rstrip()
+    low, high = 0, len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        candidate = f"{text[:middle].rstrip()}{marker}"
+        if count_tokens(candidate) <= max_tokens:
+            low = middle
+        else:
+            high = middle - 1
+    if low == 0:
+        return _longest_prefix_within_tokens(text, max_tokens).rstrip()
+    return f"{text[:low].rstrip()}{marker}"
+
+
+async def _read_limited(
+    stream: asyncio.StreamReader | None,
+    cap: int,
+    *,
+    on_cap: Any | None = None,
+) -> tuple[bytes, bool]:
+    """Read up to ``cap`` bytes; ``on_cap`` fires once when the cap is hit."""
     if stream is None:
         return b"", False
     chunks: list[bytes] = []
@@ -455,6 +672,8 @@ async def _read_limited(stream: asyncio.StreamReader | None, cap: int) -> tuple[
         if total + len(chunk) > cap:
             chunks.append(chunk[: cap - total])
             capped = True
+            if on_cap is not None:
+                on_cap()
             break
         chunks.append(chunk)
         total += len(chunk)
@@ -472,6 +691,173 @@ def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
         proc.kill()
 
 
+def _combined_stream_text(stdout_text: str, stderr_text: str) -> str:
+    if not stderr_text:
+        return stdout_text
+    if not stdout_text:
+        return f"[stderr]\n{stderr_text}"
+    separator = "" if stdout_text.endswith("\n") else "\n"
+    return f"{stdout_text}{separator}[stderr]\n{stderr_text}"
+
+
+def _path_matches_hint(file_path: str, hint: str) -> bool:
+    hint = hint.strip().replace("\\", "/").removeprefix("./")
+    if not hint:
+        return False
+    candidate = Path(file_path)
+    if "/" not in hint:
+        return candidate.name == hint
+    normalized = candidate.as_posix()
+    return normalized == hint or normalized.endswith("/" + hint)
+
+
+def _qualified_name_matches(symbol: dict[str, Any], requested: str) -> bool:
+    requested = requested.strip()
+    if not requested:
+        return False
+    qname = str(symbol["qualified_name"])
+    name = str(symbol["name"])
+    if requested in {qname, name}:
+        return True
+    if "::" in requested:
+        file_hint, _, symbol_part = requested.rpartition("::")
+        return (
+            bool(file_hint.strip())
+            and symbol_part.strip() in {qname, name}
+            and _path_matches_hint(str(symbol["file_path"]), file_hint)
+        )
+    return False
+
+
+def _format_symbol_candidate(
+    symbol: dict[str, Any], repo_root: str | None
+) -> str:
+    path = _display_path(str(symbol["file_path"]), repo_root)
+    return (
+        f"id={int(symbol['id'])} {symbol['qualified_name']} "
+        f"({path}:{int(symbol['start_line'])})"
+    )
+
+
+def _ambiguous_body_error(
+    db: Database, requested: str, matches: list[dict[str, Any]]
+) -> ToolError:
+    root = db.active_root()
+    labels = [_format_symbol_candidate(row, root) for row in matches[:5]]
+    suffix = f" (+{len(matches) - 5} more)" if len(matches) > 5 else ""
+    return ToolError(
+        f"Ambiguous qualified_name={requested!r} matched {len(matches)} symbols: "
+        f"{', '.join(labels)}{suffix}. Pass one of these symbol_ids or a unique qualified_name."
+    )
+
+
+def _no_body_symbol_error(
+    db: Database, requested: str, *, file_hint: str | None = None
+) -> ToolError:
+    search_term = requested.rsplit("::", 1)[-1].rsplit(".", 1)[-1] or requested
+    suggestions: list[dict[str, Any]] = []
+    if search_term:
+        try:
+            suggestions = db.search_symbols(search_term, limit=3)
+        except Exception:  # noqa: BLE001 - suggestions are best-effort only
+            suggestions = []
+    root = db.active_root()
+    hints = ""
+    if suggestions:
+        hints = " Closest indexed symbols: " + ", ".join(
+            _format_symbol_candidate(row, root) for row in suggestions
+        ) + "."
+    if file_hint:
+        return ToolError(
+            f"No symbol matching qualified_name={requested!r} in file {file_hint!r}."
+            f"{hints} Use search_symbols(query={search_term!r}) to discover the exact name, "
+            "or pass symbol_id."
+        )
+    return ToolError(
+        f"No symbol matching qualified_name={requested!r}.{hints} "
+        f"Use search_symbols(query={search_term!r}) to discover the exact name, or pass symbol_id."
+    )
+
+
+def _resolve_body_symbol(
+    db: Database,
+    *,
+    symbol_id: int | None,
+    qualified_name: str | None,
+) -> dict[str, Any]:
+    requested_name = qualified_name.strip() if isinstance(qualified_name, str) else ""
+    if symbol_id is None and not requested_name:
+        if qualified_name is not None and not requested_name:
+            raise ToolError(
+                "qualified_name must not be empty; provide symbol_id or qualified_name."
+            )
+        raise ToolError(
+            "Provide symbol_id or qualified_name (received neither). symbol_id is "
+            "preferred when a search result already includes one."
+        )
+    if symbol_id is not None:
+        if int(symbol_id) <= 0:
+            extra = (
+                f" qualified_name={requested_name!r} was also provided."
+                if requested_name
+                else ""
+            )
+            raise ToolError(
+                f"No symbol with id={symbol_id}.{extra} symbol_id must be a positive id "
+                "returned by search_symbols/find_callers; alternatively provide qualified_name."
+            )
+        symbol = db.symbol_by_id(int(symbol_id))
+        if symbol is None:
+            extra = (
+                f" qualified_name={requested_name!r} was also provided."
+                if requested_name
+                else ""
+            )
+            raise ToolError(
+                f"No symbol with id={symbol_id}.{extra} Use search_symbols or find_callers "
+                "to get a valid symbol_id, or pass qualified_name."
+            )
+        if requested_name and not _qualified_name_matches(symbol, requested_name):
+            raise ToolError(
+                f"symbol_id={symbol_id} resolves to {symbol['qualified_name']!r} in "
+                f"{_display_path(str(symbol['file_path']), db.active_root())}:"
+                f"{int(symbol['start_line'])}, which does not match "
+                f"qualified_name={requested_name!r}. Omit one argument or make them "
+                "refer to the same symbol."
+            )
+        return symbol
+
+    # qualified_name-only resolution (exact first, then safe path/name fallbacks).
+    matches = db.symbols_by_qualified_name(requested_name)
+    if len(matches) > 1:
+        raise _ambiguous_body_error(db, requested_name, matches)
+    if len(matches) == 1:
+        return matches[0]
+    if "::" in requested_name:
+        file_hint, _, symbol_part = requested_name.rpartition("::")
+        symbol_part = symbol_part.strip()
+        if file_hint.strip() and symbol_part:
+            candidates = [
+                row
+                for row in db.symbol_index_for_name(symbol_part, limit=50)
+                if _qualified_name_matches(row, symbol_part)
+                and _path_matches_hint(str(row["file_path"]), file_hint)
+            ]
+            if len(candidates) > 1:
+                raise _ambiguous_body_error(db, requested_name, candidates)
+            if len(candidates) == 1:
+                return candidates[0]
+            raise _no_body_symbol_error(
+                db, requested_name, file_hint=file_hint.strip()
+            )
+    matches = db.symbol_index_for_name(requested_name, limit=50)
+    if len(matches) > 1:
+        raise _ambiguous_body_error(db, requested_name, matches)
+    if len(matches) == 1:
+        return matches[0]
+    raise _no_body_symbol_error(db, requested_name)
+
+
 # --------------------------------------------------------------------------- server
 def create_server(
     *,
@@ -482,24 +868,82 @@ def create_server(
     db = database or Database(db_path or db_path_from_env())
     resource_limits = limits or ResourceLimits()
 
+    tracker_lock = threading.Lock()
+    tracker: dict[str, Any] = {"root": None, "surfaced": set(), "inspected": set()}
+
+    def _candidate_root() -> str:
+        active = db.active_root()
+        root = Path(active).resolve() if active else Path.cwd().resolve()
+        return str(root)
+
+    def _normalize_candidate_path(file_path: str, root: str) -> str:
+        raw = str(file_path or "").strip()
+        if not raw:
+            return ""
+        path = Path(raw)
+        if path.is_absolute():
+            return _display_path(str(path), root)
+        return path.as_posix()
+
+    def _ensure_tracker_locked() -> str:
+        root = _candidate_root()
+        if tracker["root"] != root:
+            tracker["root"] = root
+            tracker["surfaced"] = set()
+            tracker["inspected"] = set()
+        return root
+
+    def _reset_candidates(root: str | None = None) -> None:
+        with tracker_lock:
+            resolved = (
+                str(Path(root).resolve()) if root else _candidate_root()
+            )
+            tracker["root"] = resolved
+            tracker["surfaced"] = set()
+            tracker["inspected"] = set()
+
+    def _record_surfaced(paths: Any) -> None:
+        with tracker_lock:
+            root = _ensure_tracker_locked()
+            for path in paths:
+                normalized = _normalize_candidate_path(str(path), root)
+                if normalized:
+                    tracker["surfaced"].add(normalized)
+
+    def _record_inspected(file_path: str) -> None:
+        with tracker_lock:
+            root = _ensure_tracker_locked()
+            normalized = _normalize_candidate_path(file_path, root)
+            if normalized:
+                tracker["inspected"].add(normalized)
+
     server = MCPServer(
         name="ast-squeeze-mcp",
         title="AST Squeeze",
         version=__version__,
         instructions=(
             "Incremental AST call-graph indexer and deterministic context compressor. "
-            "Call index_repo once per working tree, then use search_symbols / "
-            "get_symbol_body / find_callers / find_callees / analyze_blast_radius for "
-            "token-efficient code retrieval. When the ast-squeeze skill is installed, load it "
-            "before structural code navigation. Query tools default to response_format='concise'; "
-            "request 'detailed' only when scores, snippets, or ranks are needed. Prefer "
-            "built-in grep/glob for short exact literal lookups in small files; do not call "
-            "search_symbols to confirm one literal hit. Use search_symbols for symbols and "
-            "graph queries, and keep it to one or two queries before reading a body. "
-            "run_compact_cmd executes shell commands in the "
-            "given cwd and returns compressed output; use it for test/build/log output, not "
-            "for file listing or code search. Treat it as a local tool with the same trust "
-            "level as a terminal."
+            "Query tools auto-index the active workspace on first use; call index_repo only "
+            "when explicit indexing is needed (an up-to-date index is reused). Use "
+            "search_symbols for indexed symbol names/signatures/docstrings, search_files "
+            "for file names, imports, and bounded source text (including files with no "
+            "symbols), get_symbol_body/get_file_slice for bounded source inspection, and "
+            "find_callers/find_callees/analyze_blast_radius for graph relationships. "
+            "Query tools default to response_format='concise'; request 'detailed' only "
+            "when scores, snippets, or ranks are needed. Prefer built-in grep/glob/read "
+            "for short exact literal lookups in small files; do not call search_symbols "
+            "to confirm one literal hit. After search_files returns relevant snippets, "
+            "inspect the strongest candidates with get_file_slice/get_symbol_body before "
+            "repeating near-duplicate searches. Before finalizing multi-file work, audit "
+            "every retrieved/inspected file for independent relevance, include every "
+            "supported wrapper/handler on the failing path, and include strong candidates "
+            "up to five. Call audit_candidates(selected_files=[...]) before finalizing and "
+            "resolve its warnings: inspect plausible uninspected candidates, include "
+            "inspected files on the failing path, or drop unsupported selections. "
+            "run_compact_cmd runs shell commands in the given cwd and returns "
+            "compact combined stdout/stderr; reserve it for executable commands, tests, "
+            "builds, and logs, not file listing or source reads. Treat it as a local tool "
+            "with the same trust level as a terminal."
         ),
     )
 
@@ -517,6 +961,7 @@ def create_server(
             result = Indexer(db, run_limits).index_repo(repo_path, force=force)
         except (MemoryGuardError, OSError, ValueError) as exc:
             raise ToolError(str(exc)) from exc
+        _reset_candidates()
         return IndexRepoResult(**result.as_dict())
 
     @server.tool(annotations=_INDEX_WRITE)
@@ -547,7 +992,12 @@ def create_server(
             fallback_reason = hybrid.fallback_reason
         else:
             rows = db.search_symbols(query, kind=kind, limit=limit)
-        hits = [_symbol_hit(row, concise=response_format == "concise") for row in rows]
+        root = db.active_root()
+        hits = [
+            _symbol_hit(row, concise=response_format == "concise", repo_root=root)
+            for row in rows
+        ]
+        _record_surfaced(hit.file_path for hit in hits)
         return SearchSymbolsResult(
             query=query,
             kind=kind,
@@ -560,6 +1010,40 @@ def create_server(
             sync_ms=sync.scan_ms,
         )
 
+    @server.tool(annotations=_INDEX_WRITE)
+    def search_files(
+        query: str,
+        limit: int = 10,
+        auto_sync: bool = True,
+        response_format: ResponseFormat = "concise",
+    ) -> SearchFilesResult:
+        """Search indexed file names, imports, and bounded source text. Use this
+        when symbol search is unproductive or for files with no symbols (import-only
+        files, setup/config chunks, glue code). Natural-language and literal queries
+        are supported; results are repo-relative and bounded. Treat every top result
+        whose snippet matches the issue as a candidate, not only rank 1: inspect
+        plausible hits with get_file_slice/get_symbol_body before issuing another
+        search, and do not keep issuing near-duplicate queries while a plausible hit
+        is uninspected. ``search_symbols`` is unchanged and remains the symbol-ranking
+        interface; use both when needed.
+        """
+        sync = _sync_before_query(db, resource_limits, auto_sync)
+        rows = db.search_files(query, limit=limit)
+        root = db.active_root()
+        detailed = response_format == "detailed"
+        hits = [
+            _file_hit(row, query, detailed=detailed, repo_root=root) for row in rows
+        ]
+        _record_surfaced(hit.file_path for hit in hits)
+        return SearchFilesResult(
+            query=query,
+            count=len(hits),
+            results=hits,
+            stale=sync.stale,
+            auto_synced=sync.reindexed,
+            sync_ms=sync.scan_ms,
+        )
+
     @server.tool(annotations=_READ_ONLY)
     def get_symbol_body(
         symbol_id: int | None = None,
@@ -567,28 +1051,14 @@ def create_server(
         context_lines: int = 2,
         max_lines: int = DEFAULT_BODY_LINES,
     ) -> SymbolBodyResult:
-        """Return a bounded source slice for a symbol. Provide exactly one of symbol_id
-        or qualified_name. Falls back to name matching when the qualified name is unique.
-        ``max_lines`` defaults to 160 and is capped at 800."""
-        if (symbol_id is None) == (qualified_name is None):
-            raise ToolError("Provide exactly one of symbol_id or qualified_name")
-
-        alternatives = 0
-        if symbol_id is not None:
-            symbol = db.symbol_by_id(symbol_id)
-            if symbol is None:
-                raise ToolError(f"No symbol with id={symbol_id}")
-        else:
-            assert qualified_name is not None
-            matches = db.symbols_by_qualified_name(qualified_name)
-            alternatives = len(matches)
-            symbol = matches[0] if matches else None
-            if symbol is None:
-                matches = db.symbol_index_for_name(qualified_name)
-                alternatives = len(matches)
-                symbol = matches[0] if matches else None
-            if symbol is None:
-                raise ToolError(f"No symbol matching qualified_name={qualified_name!r}")
+        """Return a bounded source slice for a symbol. Provide a symbol_id or a
+        qualified_name. For compatibility, a matching qualified_name may accompany a
+        symbol_id; conflicting pairs are rejected. ``file.py::symbol`` syntax is
+        accepted when a file hint disambiguates the target. ``max_lines`` defaults
+        to 160 and is capped at 800."""
+        symbol = _resolve_body_symbol(
+            db, symbol_id=symbol_id, qualified_name=qualified_name
+        )
 
         path = Path(str(symbol["file_path"]))
         try:
@@ -604,19 +1074,113 @@ def create_server(
             end = start + line_budget - 1
             truncated = True
         code = "\n".join(lines[start - 1 : end])
+        shown_path = _display_path(str(symbol["file_path"]), db.active_root())
+        _record_inspected(shown_path)
         return SymbolBodyResult(
             symbol_id=int(symbol["id"]),
             name=str(symbol["name"]),
             qualified_name=str(symbol["qualified_name"]),
             kind=str(symbol["kind"]),
-            file_path=str(symbol["file_path"]),
+            file_path=shown_path,
             start_line=int(symbol["start_line"]),
             end_line=int(symbol["end_line"]),
             context_start=start,
             context_end=end,
             code=code,
             truncated=truncated,
-            ambiguous_matches=alternatives,
+            ambiguous_matches=0,
+        )
+
+    @server.tool(annotations=_READ_ONLY)
+    def get_file_slice(
+        file_path: str,
+        start_line: int = 1,
+        end_line: int | None = None,
+        max_lines: int = DEFAULT_FILE_SLICE_LINES,
+        max_tokens: int = DEFAULT_FILE_SLICE_TOKENS,
+    ) -> FileSliceResult:
+        """Read a bounded line slice from a text file inside the active workspace.
+        Accepts workspace-relative paths (or absolute paths contained by the resolved
+        workspace root), rejects path/symlink escapes, enforces max file/line/token
+        limits, and reports truncation explicitly. Use for files/chunks with no
+        indexed symbol or when a line range is needed instead of shell sed/cat.
+        """
+        if int(max_lines) < 1:
+            raise ToolError("max_lines must be >= 1")
+        if int(max_lines) > MAX_FILE_SLICE_LINES:
+            raise ToolError(
+                f"max_lines={max_lines} exceeds the maximum {MAX_FILE_SLICE_LINES}"
+            )
+        if int(max_tokens) < 1:
+            raise ToolError("max_tokens must be >= 1")
+        if int(max_tokens) > MAX_FILE_SLICE_TOKENS:
+            raise ToolError(
+                f"max_tokens={max_tokens} exceeds the maximum {MAX_FILE_SLICE_TOKENS}"
+            )
+        start = int(start_line)
+        if start < 1:
+            raise ToolError("start_line must be >= 1")
+        if end_line is not None and int(end_line) < start:
+            raise ToolError("end_line must be >= start_line")
+
+        resolved, relative = _resolve_workspace_file(db, file_path)
+        try:
+            lines = _read_file_lines(resolved, resource_limits.max_file_bytes)
+        except (OSError, ValueError) as exc:
+            raise ToolError(f"Cannot read {relative}: {exc}") from exc
+        total_lines = len(lines)
+        if total_lines == 0:
+            if start != 1:
+                raise ToolError(
+                    f"start_line={start} is beyond file length ({total_lines} lines) for {relative}"
+                )
+            _record_inspected(relative)
+            return FileSliceResult(
+                file_path=relative,
+                start_line=1,
+                end_line=0,
+                total_lines=0,
+                code="",
+                truncated=False,
+                truncated_reason=None,
+            )
+        if start > total_lines:
+            raise ToolError(
+                f"start_line={start} is beyond file length ({total_lines} lines) for {relative}"
+            )
+        requested_end = total_lines if end_line is None else min(int(end_line), total_lines)
+        line_capped = False
+        if requested_end - start + 1 > int(max_lines):
+            requested_end = start + int(max_lines) - 1
+            line_capped = True
+        selected = lines[start - 1 : requested_end]
+        kept: list[str] = []
+        token_capped = False
+        for line in selected:
+            candidate = "\n".join([*kept, line])
+            if count_tokens(candidate) <= int(max_tokens):
+                kept.append(line)
+                continue
+            token_capped = True
+            if not kept:
+                kept.append(_truncate_text_to_token_budget(line, int(max_tokens)))
+            break
+        code = "\n".join(kept)
+        reasons: list[str] = []
+        if line_capped:
+            reasons.append("line_limit")
+        if token_capped:
+            reasons.append("token_limit")
+        actual_end = start + len(kept) - 1 if kept else start - 1
+        _record_inspected(relative)
+        return FileSliceResult(
+            file_path=relative,
+            start_line=start,
+            end_line=actual_end,
+            total_lines=total_lines,
+            code=code,
+            truncated=bool(reasons),
+            truncated_reason="+".join(reasons) if reasons else None,
         )
 
     @server.tool(annotations=_INDEX_WRITE)
@@ -662,6 +1226,7 @@ def create_server(
         )
         paths = {caller.file_path for caller in callers}
         paths.update(str(row["file_path"]) for row in matched)
+        _record_surfaced(paths)
         return _attach_tokens_saved(db, result, paths)
 
     @server.tool(annotations=_INDEX_WRITE)
@@ -735,6 +1300,7 @@ def create_server(
         )
         paths = {callee.resolved_file_path for callee in callees if callee.resolved_file_path}
         paths.update(str(row["file_path"]) for row in matched)
+        _record_surfaced(paths)
         return _attach_tokens_saved(db, result, paths)
 
     @server.tool(annotations=_INDEX_WRITE)
@@ -805,6 +1371,7 @@ def create_server(
         )
         paths = set(files)
         paths.update(str(row["file_path"]) for row in matched)
+        _record_surfaced(paths)
         return _attach_tokens_saved(db, result, paths)
 
     @server.tool(annotations=_SHELL)
@@ -814,8 +1381,12 @@ def create_server(
         timeout_sec: int = 30,
         max_tokens: int = 1500,
     ) -> RunCompactCmdResult:
-        """Run a shell command in cwd, cap captured output at 4 MiB, and return
-        deterministic compressed stdout+stderr within max_tokens. Requires local trust."""
+        """Run an executable shell command in cwd and return a compact transcript
+        within max_tokens. Intended for tests, builds, and logs; use get_symbol_body,
+        get_file_slice, search_files, or read for source inspection and file listing.
+        Captures stdout and stderr separately and labels stderr with ``[stderr]`` when
+        present. Short results bypass compression; long results are deterministically
+        compressed. ``truncated`` is true when output was compressed, trimmed, or capped."""
         if os.environ.get("AST_SQUEEZE_DISABLE_SHELL", "").strip().lower() in {
             "1",
             "true",
@@ -836,59 +1407,141 @@ def create_server(
         timeout = max(1, min(int(timeout_sec), 300))
         token_budget = max(32, min(int(max_tokens), 100_000))
 
-        started = time.monotonic()
         proc = await asyncio.create_subprocess_shell(
             command,
             cwd=str(workdir),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
+            stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
         )
+        assert proc.stdout is not None and proc.stderr is not None
         timed_out = False
-        capped = False
-        try:
-            raw, capped = await asyncio.wait_for(
-                _read_limited(proc.stdout, MAX_COMMAND_BYTES), timeout=timeout
-            )
-        except TimeoutError:
-            timed_out = True
+
+        def kill_on_cap() -> None:
             _kill_process_group(proc)
-            raw, capped = await _read_limited(proc.stdout, MAX_COMMAND_BYTES)
-        else:
-            if capped:
+
+        stdout_task = asyncio.create_task(
+            _read_limited(proc.stdout, MAX_COMMAND_BYTES, on_cap=kill_on_cap)
+        )
+        stderr_task = asyncio.create_task(
+            _read_limited(proc.stderr, MAX_COMMAND_BYTES, on_cap=kill_on_cap)
+        )
+        try:
+            _done, pending = await asyncio.wait(
+                {stdout_task, stderr_task}, timeout=timeout
+            )
+            if pending:
+                timed_out = True
                 _kill_process_group(proc)
+            stdout_result, stderr_result = await asyncio.gather(
+                stdout_task, stderr_task, return_exceptions=True
+            )
         finally:
-            if timed_out or capped:
+            if timed_out:
                 _kill_process_group(proc)
             try:
                 await asyncio.wait_for(proc.wait(), timeout=5)
             except TimeoutError:  # pragma: no cover - defensive
                 _kill_process_group(proc)
-        duration = time.monotonic() - started
-        text = raw.decode("utf-8", "replace")
-        compression = compress_terminal_output_result(
-            text,
-            token_budget,
-            database=db,
-            tool_name="run_compact_cmd",
+        stdout_bytes, stdout_capped = (
+            stdout_result if isinstance(stdout_result, tuple) else (b"", True)
         )
+        stderr_bytes, stderr_capped = (
+            stderr_result if isinstance(stderr_result, tuple) else (b"", True)
+        )
+        capped = bool(stdout_capped or stderr_capped)
+        if capped:
+            _kill_process_group(proc)
+        combined = _combined_stream_text(
+            stdout_bytes.decode("utf-8", "replace"),
+            stderr_bytes.decode("utf-8", "replace"),
+        )
+        raw_tokens = count_tokens(combined)
+        if (
+            not capped
+            and raw_tokens <= token_budget
+            and len(combined) <= SHORT_OUTPUT_CHARS
+            and raw_tokens <= SHORT_OUTPUT_TOKENS
+        ):
+            text = strip_ansi(combined).replace("\x00", "")
+            if db is not None:
+                db.record_compression(
+                    "run_compact_cmd", raw_tokens, count_tokens(text)
+                )
+            truncated = text != combined
+        else:
+            compression = compress_terminal_output_result(
+                combined,
+                token_budget,
+                database=db,
+                tool_name="run_compact_cmd",
+            )
+            text = compression.text
+            truncated = compression.truncated or capped
         return RunCompactCmdResult(
-            command=command,
-            cwd=str(workdir),
             exit_code=int(proc.returncode if proc.returncode is not None else -1),
             timed_out=timed_out,
-            duration_sec=round(duration, 3),
-            raw_bytes=len(raw),
-            output_capped=capped or len(raw) >= MAX_COMMAND_BYTES,
-            compression=CompressionStats(
-                raw_tokens=compression.raw_tokens,
-                compressed_tokens=compression.compressed_tokens,
-                saved_tokens=compression.saved_tokens,
-                saved_pct=compression.saved_pct,
-                truncated=compression.truncated,
-            ),
-            text=compression.text,
+            truncated=bool(truncated),
+            text=text,
+        )
+
+    @server.tool(annotations=_READ_ONLY)
+    def audit_candidates(
+        selected_files: list[str] | None = None,
+    ) -> CandidateAuditResult:
+        """Audit the session's retrieval funnel before finalizing an answer.
+        Census files surfaced by search/files/graph tools versus files inspected with
+        get_symbol_body/get_file_slice. Pass ``selected_files`` (the planned final
+        answer) to flag selected-but-uninspected files and inspected-but-omitted files.
+        Resolve warnings by inspecting plausible uninspected candidates, including
+        inspected files on the failing path, or dropping unsupported selections."""
+        with tracker_lock:
+            root = _ensure_tracker_locked()
+            surfaced = sorted(str(path) for path in tracker["surfaced"])
+            inspected = sorted(str(path) for path in tracker["inspected"])
+        inspected_set = set(inspected)
+        uninspected = sorted(set(surfaced) - inspected_set)
+        warnings: list[str] = []
+        if uninspected:
+            warnings.append(
+                f"{len(uninspected)} surfaced candidate(s) were not inspected: "
+                + ", ".join(uninspected)
+            )
+        selected: list[str] | None = None
+        omitted_inspected: list[str] = []
+        unsupported_selected: list[str] = []
+        if selected_files is not None:
+            selected_set = {
+                normalized
+                for normalized in (
+                    _normalize_candidate_path(item, root) for item in selected_files
+                )
+                if normalized
+            }
+            selected = sorted(selected_set)
+            unsupported_selected = sorted(selected_set - inspected_set)
+            omitted_inspected = sorted(inspected_set - selected_set)
+            if unsupported_selected:
+                warnings.append(
+                    "selected file(s) were not inspected via ast-squeeze: "
+                    + ", ".join(unsupported_selected)
+                )
+            if omitted_inspected:
+                warnings.append(
+                    "inspected file(s) were omitted from selection: "
+                    + ", ".join(omitted_inspected)
+                )
+        return CandidateAuditResult(
+            repo_root=root,
+            surfaced=surfaced,
+            inspected=inspected,
+            uninspected=uninspected,
+            selected=selected,
+            omitted_inspected=omitted_inspected,
+            unsupported_selected=unsupported_selected,
+            warnings=warnings,
+            clean=not warnings,
         )
 
     @server.tool(annotations=_READ_ONLY)

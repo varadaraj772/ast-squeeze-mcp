@@ -113,8 +113,10 @@ def test_ignored_directories_and_binaries(indexed, db: Database, repo: Path):
 def test_incremental_skip_and_update(indexer: Indexer, repo: Path, db: Database):
     first = indexer.index_repo(repo)
     assert first.files_indexed >= 4
+    assert first.reused is False
 
     second = indexer.index_repo(repo)
+    assert second.reused is True
     assert second.files_indexed == 0
     assert second.files_unchanged >= 4
     assert second.files_deleted == 0
@@ -124,11 +126,80 @@ def test_incremental_skip_and_update(indexer: Indexer, repo: Path, db: Database)
         handle.write("\n\ndef brand_new_symbol():\n    return load_file('x')\n")
 
     third = indexer.index_repo(repo)
+    assert third.reused is False
     assert third.files_indexed == 1
     assert "brand_new_symbol" in _symbol_names(db, "brand_new_symbol")
 
     fourth = indexer.index_repo(repo, force=True)
+    assert fourth.reused is False
     assert fourth.files_indexed == fourth.files_scanned - fourth.files_skipped_binary
+
+
+def test_valid_index_reuse_avoids_hash_and_link_work(
+    monkeypatch, indexer: Indexer, repo: Path
+):
+    import ast_squeeze_mcp.indexer as indexer_module
+
+    indexer.index_repo(repo)
+
+    def fail_hash(*args, **kwargs):
+        raise AssertionError("up-to-date index must not re-hash files")
+
+    def fail_link(*args, **kwargs):
+        raise AssertionError("up-to-date index must not rerun the linker")
+
+    monkeypatch.setattr(indexer_module, "_hash_file", fail_hash)
+    monkeypatch.setattr(indexer_module, "link_edges", fail_link)
+    reused = indexer.index_repo(repo)
+    assert reused.reused is True
+    assert reused.files_indexed == 0
+    assert reused.aborted is False
+
+
+def test_skipped_file_change_invalidates_reuse(indexer: Indexer, repo: Path):
+    indexer.index_repo(repo)
+    assert indexer.index_repo(repo).reused is True
+
+    binary = repo / "binary.py"
+    binary.write_text("def now_textual_symbol():\n    return 1\n", encoding="utf-8")
+    changed = indexer.index_repo(repo)
+    assert changed.reused is False
+    assert changed.files_indexed == 1
+    assert "now_textual_symbol" in _symbol_names(indexer.db, "now_textual_symbol")
+    assert indexer.index_repo(repo).reused is True
+
+
+def test_incomplete_index_is_not_reused(
+    monkeypatch, indexer: Indexer, repo: Path, db: Database
+):
+    import ast_squeeze_mcp.indexer as indexer_module
+
+    real_check = indexer_module.check_available_ram
+    calls = 0
+
+    def fail_mid_run(min_free_mb=512):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return real_check(min_free_mb)
+        raise MemoryGuardError("Insufficient free RAM to run safely: 10 MiB available")
+
+    monkeypatch.setattr(indexer_module, "check_available_ram", fail_mid_run)
+    failed = indexer.index_repo(repo)
+    assert failed.aborted is True
+    assert failed.reused is False
+    assert db.get_metadata(f"index_status:{repo.resolve()}") == "incomplete"
+
+    monkeypatch.setattr(indexer_module, "check_available_ram", real_check)
+    rebuilt = indexer.index_repo(repo)
+    assert rebuilt.aborted is False
+    assert rebuilt.reused is False
+    assert rebuilt.files_indexed >= 1
+    assert db.stats()["files"] >= 5
+    assert db.get_metadata(f"index_status:{repo.resolve()}") == "complete"
+
+    reused = indexer.index_repo(repo)
+    assert reused.reused is True
 
 
 def test_deleted_files_are_purged_with_symbols_and_edges(
@@ -308,7 +379,7 @@ def test_v1_schema_migrates_and_forces_reindex(tmp_path: Path):
 
     db = Database(path)
     with db.connect() as migrated:
-        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 5
         columns = [row[1] for row in migrated.execute("PRAGMA table_info(edges)")]
         assert "callee_symbol_id" in columns
         assert "resolution_tier" in columns
@@ -317,6 +388,42 @@ def test_v1_schema_migrates_and_forces_reindex(tmp_path: Path):
         import_columns = [row[1] for row in migrated.execute("PRAGMA table_info(imports)")]
         assert "missing_internal" in import_columns
         assert migrated.execute("SELECT sha256 FROM files").fetchone()[0] == ""
+        assert migrated.execute("SELECT COUNT(*) FROM file_search").fetchone()[0] == 0
+        tables = {
+            row[0]
+            for row in migrated.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        assert {"file_search", "file_search_fts"} <= tables
+
+
+def test_v4_schema_migrates_file_search_and_clears_complete_status(tmp_path: Path):
+    import sqlite3
+
+    path = tmp_path / "v4.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE files(path TEXT PRIMARY KEY, sha256 TEXT NOT NULL, mtime REAL NOT NULL,
+            size_bytes INTEGER NOT NULL, language TEXT NOT NULL, indexed_at TEXT NOT NULL);
+        CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT INTO files VALUES('/tmp/a.py', 'abc', 1.0, 10, 'python', 'now');
+        INSERT INTO metadata VALUES('index_status:/tmp/repo', 'complete');
+        PRAGMA user_version = 4;
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    db = Database(path)
+    with db.connect() as migrated:
+        assert migrated.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert migrated.execute("SELECT sha256 FROM files").fetchone()[0] == ""
+        assert migrated.execute("SELECT COUNT(*) FROM metadata").fetchone()[0] == 0
+        tables = {
+            row[0]
+            for row in migrated.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        assert {"file_search", "file_search_fts"} <= tables
 
 
 def test_external_builtin_calls_and_barrel_reexports(

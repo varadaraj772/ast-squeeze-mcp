@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_DB_PATH = Path(".ast-squeeze") / "index.db"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SAME_CLASS_OR_FILE = "SAME_CLASS_OR_FILE"
 EXACT_IMPORT = "EXACT_IMPORT"
@@ -106,6 +106,9 @@ class FileIndex:
     edges: list[EdgeRecord] = field(default_factory=list)
     imports: list[ImportRecord] = field(default_factory=list)
     bindings: list[LocalBindingRecord] = field(default_factory=list)
+    search_content: str = ""
+    content_chars: int = 0
+    content_truncated: bool = False
 
 
 def utc_now() -> str:
@@ -146,6 +149,73 @@ def _row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
     return dict(row) if row is not None else None
 
 
+def _format_import_for_search(record: ImportRecord) -> str:
+    """Build a readable, token-friendly import line for file-level FTS."""
+    module = record.module
+    imported = record.imported_name
+    alias = record.alias
+    if record.import_type == "python_import":
+        line = f"import {module}"
+        if alias and alias != module.split(".", 1)[0]:
+            line += f" as {alias}"
+        return line
+    if record.import_type == "python_from":
+        line = f"from {module} import {imported}"
+        if alias and alias != imported:
+            line += f" as {alias}"
+        return line
+    if record.import_type in {"ts_default", "ts_named"}:
+        line = f"import {imported} from {module}"
+        if alias and alias != imported:
+            line += f" as {alias}"
+        return line
+    return " ".join(
+        part for part in (record.import_type, module, imported, alias) if part
+    )
+
+
+FILE_SEARCH_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS file_search (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_path        TEXT NOT NULL UNIQUE REFERENCES files(path) ON DELETE CASCADE,
+    file_name        TEXT NOT NULL DEFAULT '',
+    language         TEXT NOT NULL DEFAULT '',
+    imports          TEXT NOT NULL DEFAULT '',
+    content          TEXT NOT NULL DEFAULT '',
+    content_chars    INTEGER NOT NULL DEFAULT 0,
+    content_truncated INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS file_search_fts USING fts5(
+    file_name,
+    imports,
+    content,
+    content='file_search',
+    content_rowid='id',
+    tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER IF NOT EXISTS file_search_ai AFTER INSERT ON file_search BEGIN
+    INSERT INTO file_search_fts(rowid, file_name, imports, content)
+    VALUES (new.id, new.file_name, new.imports, new.content);
+END;
+
+CREATE TRIGGER IF NOT EXISTS file_search_ad AFTER DELETE ON file_search BEGIN
+    INSERT INTO file_search_fts(
+        file_search_fts, rowid, file_name, imports, content
+    ) VALUES ('delete', old.id, old.file_name, old.imports, old.content);
+END;
+
+CREATE TRIGGER IF NOT EXISTS file_search_au AFTER UPDATE ON file_search BEGIN
+    INSERT INTO file_search_fts(
+        file_search_fts, rowid, file_name, imports, content
+    ) VALUES ('delete', old.id, old.file_name, old.imports, old.content);
+    INSERT INTO file_search_fts(rowid, file_name, imports, content)
+    VALUES (new.id, new.file_name, new.imports, new.content);
+END;
+"""
+
+
 class Database:
     """Thin, stateless SQLite facade."""
 
@@ -181,13 +251,19 @@ class Database:
             self._migrate_v1_to_v2(conn)
             self._migrate_v2_to_v3(conn)
             self._migrate_v3_to_v4(conn)
+            self._migrate_v4_to_v5(conn)
             return
         if version == 2:
             self._migrate_v2_to_v3(conn)
             self._migrate_v3_to_v4(conn)
+            self._migrate_v4_to_v5(conn)
             return
         if version == 3:
             self._migrate_v3_to_v4(conn)
+            self._migrate_v4_to_v5(conn)
+            return
+        if version == 4:
+            self._migrate_v4_to_v5(conn)
             return
         if version != 0:
             raise RuntimeError(
@@ -345,6 +421,8 @@ class Database:
                 PRAGMA user_version = 4;
                 """
                 )
+                conn.executescript(FILE_SEARCH_SCHEMA_SQL)
+                conn.execute("PRAGMA user_version = 5")
             except sqlite3.OperationalError as exc:
                 if "fts5" in str(exc).lower():
                     raise RuntimeError(
@@ -476,6 +554,15 @@ class Database:
             conn.execute("PRAGMA user_version = 4")
             conn.execute("UPDATE files SET sha256 = ''")
 
+    def _migrate_v4_to_v5(self, conn: sqlite3.Connection) -> None:
+        """Add file/import search tables and force a re-index to populate them."""
+        with conn:
+            conn.executescript(FILE_SEARCH_SCHEMA_SQL)
+            conn.execute("PRAGMA user_version = 5")
+            conn.execute("UPDATE files SET sha256 = ''")
+            # Complete-index reuse must not skip populating the new tables.
+            conn.execute("DELETE FROM metadata WHERE key LIKE 'index_status:%'")
+
     # ------------------------------------------------------------- indexing
     def apply_batch(
         self,
@@ -509,6 +596,24 @@ class Database:
                         utc_now(),
                     ),
                 )
+                conn.execute(
+                    "INSERT INTO file_search("
+                    "file_path, file_name, language, imports, content, "
+                    "content_chars, content_truncated"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        item.path,
+                        Path(item.path).name,
+                        item.language,
+                        "\n".join(
+                            _format_import_for_search(imp) for imp in item.imports
+                        ),
+                        item.search_content,
+                        int(item.content_chars or len(item.search_content)),
+                        1 if item.content_truncated else 0,
+                    ),
+                )
+
                 id_map: dict[int, int] = {}
                 for sym in item.symbols:
                     cur = conn.execute(
@@ -901,6 +1006,68 @@ class Database:
 
         return [dict(row) for row in rows]
 
+    def search_files(
+        self,
+        query: str,
+        limit: int = 10,
+    ) -> list[dict[str, Any]]:
+        """Search indexed file names, import lines, and bounded file content.
+
+        This complements ``search_symbols``: files with zero symbols (imports,
+        setup calls, configuration/glue chunks) remain searchable here. The
+        symbol FTS table and its ranking are untouched.
+        """
+        limit = max(1, min(int(limit), 200))
+        query = (query or "").strip()
+        if not query:
+            return []
+        terms = [term for term in _SAFE_TOKEN_RE.findall(query) if term][:16]
+        selected: list[dict[str, Any]] = []
+        seen_ids: set[int] = set()
+        with self.connect() as conn:
+            if terms:
+                select_sql = (
+                    "SELECT fs.id, fs.file_path, fs.file_name, fs.language, "
+                    "fs.imports, fs.content, fs.content_chars, fs.content_truncated, "
+                    "bm25(file_search_fts, 8.0, 4.0, 1.0) AS score "
+                    "FROM file_search_fts "
+                    "JOIN file_search fs ON fs.id = file_search_fts.rowid "
+                    "WHERE file_search_fts MATCH ? "
+                    "ORDER BY score ASC, fs.file_path ASC LIMIT ?"
+                )
+                for operator in (" AND ", " OR "):
+                    if operator == " OR " and len(selected) >= limit:
+                        break
+                    match_expr = operator.join(f'"{term}"*' for term in terms)
+                    try:
+                        rows = conn.execute(
+                            select_sql, (match_expr, limit + len(selected))
+                        ).fetchall()
+                    except sqlite3.OperationalError:
+                        rows = []
+                    for row in rows:
+                        key = int(row["id"])
+                        if key in seen_ids:
+                            continue
+                        seen_ids.add(key)
+                        selected.append(dict(row))
+                        if len(selected) >= limit:
+                            break
+            if not selected and len(query) >= 2:
+                like = f"%{_escape_like(query)}%"
+                rows = conn.execute(
+                    "SELECT fs.id, fs.file_path, fs.file_name, fs.language, fs.imports, "
+                    "fs.content, fs.content_chars, fs.content_truncated, 0.0 AS score "
+                    "FROM file_search fs "
+                    "WHERE fs.file_name LIKE ? ESCAPE '\\' OR fs.imports LIKE ? ESCAPE '\\' "
+                    "OR fs.content LIKE ? ESCAPE '\\' "
+                    "ORDER BY CASE WHEN fs.file_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, "
+                    "fs.file_path ASC LIMIT ?",
+                    (like, like, like, like, limit),
+                ).fetchall()
+                selected = [dict(row) for row in rows]
+        return selected
+
     def symbol_by_id(self, symbol_id: int) -> dict[str, Any] | None:
         with self.connect() as conn:
             return _row_to_dict(
@@ -1182,6 +1349,9 @@ class Database:
                 ).fetchall()
             ]
             fts_rows = int(conn.execute("SELECT COUNT(*) FROM symbols_fts").fetchone()[0])
+            file_search_rows = int(
+                conn.execute("SELECT COUNT(*) FROM file_search").fetchone()[0]
+            )
             import_rows = int(conn.execute("SELECT COUNT(*) FROM imports").fetchone()[0])
             tiers = [
                 dict(r)
@@ -1201,6 +1371,7 @@ class Database:
             "symbols": symbols,
             "edges": edges,
             "fts_rows": fts_rows,
+            "file_search_rows": file_search_rows,
             "imports": import_rows,
             "resolution_tiers": tiers,
             "symbols_by_kind": by_kind,

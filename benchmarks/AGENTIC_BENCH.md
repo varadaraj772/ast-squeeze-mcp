@@ -1,5 +1,30 @@
 # Agentic Benchmark: CORE-Bench Level-2 and CoIR CoSQA through OpenCode
 
+## Phase 2 repeated benchmark infrastructure
+
+The harness now records a complete experiment manifest (`suite_sha256`, `config_sha256`, `experiment_id`), dataset snapshot/file hashes, prompt and instruction hashes, OpenCode binary hash/version, schedule, per-run status/error classification, workspace hashes before and after, tool-level token/char/duration measurements, gzip raw JSONL trajectory archives with raw/archive SHA-256 checksums, and atomic checkpoint/resume keyed by experiment identity. The treatment exposes AST Squeeze tools directly (`codemode: false`), loads compact `.opencode/ast-squeeze.md` instructions, denies duplicate loading of the full `ast-squeeze` skill tool, and freezes concise response defaults. Summary statistics include per-task/per-repeat SD and hierarchical task-then-repeat bootstrap CIs.
+
+The 120-run repeated benchmark is **20 existing tasks x 2 arms x 3 repeats** (not yet executed). Use the unique output paths below so historical `benchmarks/agentic_results.json` is never overwritten:
+
+```bash
+.venv/bin/python benchmarks/run_agentic_bench.py \
+  --core-limit 10 --coir-limit 10 --coir-datasets cosqa \
+  --arms baseline,ast_squeeze_organic --repeats 3 \
+  --task-order shuffled --schedule-seed 20261218 \
+  --model opencode-go/iceman-contributor-free \
+  --opencode-bin "$HOME/Library/Application Support/ai.opencode.desktop/cli/2.5.1-arm64/opencode-cli" \
+  --timeout-sec 900 --max-total-tokens 40000000 --max-cost-usd 0.01 \
+  --continue-on-errors \
+  --trace-dir benchmarks/agentic_traces_20261220_free120 \
+  --checkpoint benchmarks/agentic_results_20261220_free120.checkpoint.json \
+  --output benchmarks/agentic_results_20261220_free120.json
+```
+
+Use `--dry-run` first to inspect the manifest and planned runs without calling a model. A matching checkpoint resumes automatically; pass `--no-resume` to start the schedule from scratch, and the harness refuses to overwrite an existing output file or non-empty trace directory without a matching checkpoint.
+
+**Model reproducibility limitation:** OpenCode 2.5.1's JSON event stream and local model catalog expose only the model alias `opencode-go/iceman-contributor-free` (plus reasoning token counts). They do not expose an immutable upstream model identifier, revision/snapshot, provider request ID, or thinking-setting value. Results capture local OpenCode session/message/part/tool-call IDs and per-message OpenCode event timestamps, so the run is alias-pinned and auditable, but it is **not** pinned to an immutable backend model revision and should not be presented as model-independent or definitive confirmatory evidence. Treat this 120-run experiment as exploratory. Paired statistics use only matched baseline/treatment task repeats; incomplete one-sided pairs are excluded and reported in `pairing` fields rather than imputed as zero.
+
+
 > Status note: the paid-model post-fix rerun on 2026-12-18 was aborted after hitting the OpenCode Go 5-hour usage limit. Its incomplete local JSON is not committed and must not be used as a finished benchmark. The tables below preserve the original pre-fix run record; a full post-fix rerun is still required before citing post-fix results.
 >
 > Free-model post-fix validation on 2026-12-19 used `opencode-go/subq-savant-1.4-free` at **$0.00 reported cost**. A 2-task CoSQA subset (192 files per task) completed with both arms at Hit@1/Recall@5 = 1.0; baseline used 278,418 tokens and 17.5 tool calls/run, ast-squeeze organic used 457,834 tokens, 15.0 tool calls/run, and made ast-squeeze calls on 1/2 tasks. A 300 s bounded CORE-Bench run timed out on both arms (baseline 620,567 tokens, ast-squeeze organic 1,171,525 tokens, both 0 hits). Rerunning that CORE-Bench task with a 900 s timeout completed at $0.00 cost: baseline scored 0 (818,328 tokens, 52 tool calls, 411.3 s), while the organic arm scored Hit@1 = 1.0 (2,466,899 tokens, 127 tool calls, 630.9 s) but made **0 ast-squeeze calls**. That result therefore does not validate ast-squeeze usage or benefit; the organic model did not invoke the installed MCP tools. Raw evidence: `benchmarks/agentic_free_validation_coir.json`, `benchmarks/agentic_free_validation_core.json`, and `benchmarks/agentic_free_validation_core_900.json`. Full CORE-Bench validation still needs a free model that follows the skill instructions or an explicitly guided arm.

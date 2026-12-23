@@ -23,6 +23,7 @@ def test_install_command_configures_opencode(tmp_path: Path, monkeypatch, capsys
     assert server["type"] == "local"
     assert server["command"][-1] == "serve"
     assert server["cwd"] == "."
+    assert server["codemode"] is False
     instructions = tmp_path / ".opencode" / "ast-squeeze.md"
     assert instructions.is_file()
     assert ".opencode/ast-squeeze.md" in config["instructions"]
@@ -32,6 +33,38 @@ def test_install_command_configures_opencode(tmp_path: Path, monkeypatch, capsys
         "resource": "*",
         "effect": "ask",
     } in config["permissions"]
+    assert {
+        "action": "skill",
+        "resource": "ast-squeeze",
+        "effect": "deny",
+    } in config["permissions"]
+    assert "do not call the skill tool" in instructions.read_text(encoding="utf-8").lower()
+    assert "do not call `search()`" in instructions.read_text(encoding="utf-8").lower()
+    instruction_text = instructions.read_text(encoding="utf-8").lower()
+    assert "do not call `index_repo` by default" in instruction_text
+    assert "`search_files`" in instruction_text
+    assert "`get_file_slice`" in instruction_text
+    assert "there is no fixed query cap" in instruction_text
+    assert "near-duplicate searches" in instruction_text
+    assert "inspect plausible hits" in instruction_text
+    assert "wrapper/handler in a separate file" in instruction_text
+    assert "audit_candidates(selected_files=[...])" in instruction_text
+    assert "audit candidates" in instruction_text
+    assert "sibling handlers/variants" in instruction_text
+    assert "callers/callees" in instruction_text
+    assert "imports/reexports" in instruction_text
+    assert "do not use shell, `run_compact_cmd`, `sed`, `cat`" in instruction_text
+    assert "keep shell available when a command genuinely needs execution" in instruction_text
+    skill_text = skill.read_text(encoding="utf-8").lower()
+    assert "do not call `index_repo` by default" in skill_text
+    assert "`search_files`" in skill_text
+    assert "`get_file_slice`" in skill_text
+    assert "there is no fixed query cap" in skill_text
+    assert "near-duplicate searches" in skill_text
+    assert "inspect plausible hits" in skill_text
+    assert "wrapper/handler in a separate file" in skill_text
+    assert "audit_candidates(selected_files=[...])" in skill_text
+    assert "stdout and stderr labeled" in skill_text
     output = capsys.readouterr().out
     assert "Installed skill:" in output
     assert "Updated config:" in output
@@ -63,6 +96,7 @@ def test_install_command_merges_jsonc_and_is_idempotent(tmp_path: Path, monkeypa
     assert config["model"] == "example/model"
     assert "other" in config["mcp"]["servers"]
     assert "ast-squeeze" in config["mcp"]["servers"]
+    assert config["mcp"]["servers"]["ast-squeeze"]["codemode"] is False
     assert "docs/*.md" in config["instructions"]
     assert config["permissions"][0]["action"] == "shell"
     assert cli.main(["install"]) == 0
@@ -72,6 +106,11 @@ def test_install_command_merges_jsonc_and_is_idempotent(tmp_path: Path, monkeypa
         1
         for rule in again["permissions"]
         if rule.get("action") == "ast-squeeze_run_compact_cmd"
+    ) == 1
+    assert sum(
+        1
+        for rule in again["permissions"]
+        if rule.get("action") == "skill" and rule.get("resource") == "ast-squeeze"
     ) == 1
 
 
@@ -172,7 +211,7 @@ def test_doctor_unresolved_and_explain_edge(tmp_path: Path, capsys):
     assert cli.main(["doctor", "--db", str(db_path)]) == 0
     doctor = capsys.readouterr().out
     assert "FTS5:     True" in doctor
-    assert "Schema:   4" in doctor
+    assert "Schema:   5" in doctor
 
     assert cli.main(["unresolved", "--db", str(db_path), "--include-dynamic"]) == 0
     unresolved = capsys.readouterr().out

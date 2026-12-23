@@ -17,6 +17,7 @@ from __future__ import annotations
 import builtins
 import gc
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -875,6 +876,20 @@ def extract_symbols(
         gc.collect(0)
 
 
+MAX_FILE_SEARCH_CHARS = 16_000
+
+
+def _file_search_content(source: bytes) -> tuple[str, int, bool]:
+    """Return a bounded, UTF-8 source excerpt for file-level FTS search."""
+    text = source.decode("utf-8", "replace").replace("\x00", "")
+    total_chars = len(text)
+    return (
+        text[:MAX_FILE_SEARCH_CHARS],
+        total_chars,
+        total_chars > MAX_FILE_SEARCH_CHARS,
+    )
+
+
 def _hash_file(path: Path, max_bytes: int) -> tuple[str | None, int, float, str | None]:
     """Stream-hash a file, detect binary data, and enforce the size cap.
 
@@ -1683,6 +1698,7 @@ class IndexResult:
     batches_committed: int = 0
     elapsed_sec: float = 0.0
     available_ram_mb: int = 0
+    reused: bool = False
     aborted: bool = False
     abort_reason: str | None = None
     git_head: str | None = None
@@ -1705,6 +1721,7 @@ class IndexResult:
             "batches_committed": self.batches_committed,
             "elapsed_sec": round(self.elapsed_sec, 3),
             "available_ram_mb": self.available_ram_mb,
+            "reused": self.reused,
             "aborted": self.aborted,
             "abort_reason": self.abort_reason,
             "git_head": self.git_head,
@@ -1740,6 +1757,36 @@ class Indexer:
         # Pre-flight; raises MemoryGuardError if the machine is already under floor.
         check_available_ram(self.limits.min_free_ram_mb)
 
+        # Fast no-op for an already-complete index whose workspace manifest matches.
+        # Missing/incomplete status metadata always falls through to a real scan.
+        status_key = f"index_status:{root}"
+        if (
+            not force
+            and selected_paths is None
+            and deleted_paths is None
+            and self.db.get_metadata(status_key) == "complete"
+        ):
+            started = time.monotonic()
+            scan = self.fast_changes(root)
+            if not scan.is_dirty:
+                manifest = self.db.file_manifest(str(root))
+                result = IndexResult(
+                    repo_root=str(root),
+                    files_scanned=scan.scanned,
+                    files_unchanged=len(manifest),
+                    elapsed_sec=time.monotonic() - started,
+                    available_ram_mb=available_ram_mb(),
+                    reused=True,
+                    git_head=git_head_for(root),
+                    resolution_counts=self.db.resolution_counts(str(root)),
+                )
+                self.db.register_root(
+                    str(root),
+                    git_head=result.git_head,
+                    indexed_at=self.db.get_metadata(f"indexed_at:{root}") or utc_now(),
+                )
+                return result
+
         result = IndexResult(repo_root=str(root), available_ram_mb=available_ram_mb())
         started = time.monotonic()
         batch: list[FileIndex] = []
@@ -1747,6 +1794,7 @@ class Indexer:
         pending_edges = 0
         completed = False
         explicit_scope = selected_paths is not None
+        skipped_manifest = self._skipped_manifest(str(root)) if explicit_scope else {}
         candidates: Iterator[Path] | list[Path]
         if selected_paths is None:
             candidates = iter_source_files(root)
@@ -1777,15 +1825,18 @@ class Indexer:
                     if skip_reason == "too_large":
                         result.files_skipped_large += 1
                         self.db.forget_file(conn, key)
+                        skipped_manifest[key] = (mtime, size)
                         continue
                     if skip_reason == "binary":
                         result.files_skipped_binary += 1
                         self.db.forget_file(conn, key)
+                        skipped_manifest[key] = (mtime, size)
                         continue
                     if skip_reason is not None or sha is None:
                         result.files_failed += 1
                         self._add_error(result, f"{path}: {skip_reason}")
                         continue
+                    skipped_manifest.pop(key, None)
                     if size == 0:
                         result.files_skipped_empty += 1
 
@@ -1804,6 +1855,9 @@ class Indexer:
 
                     source = b""
                     extracted = None
+                    search_content = ""
+                    content_chars = 0
+                    content_truncated = False
                     try:
                         with open(path, "rb") as handle:
                             source = handle.read(self.limits.max_file_bytes + 1)
@@ -1819,6 +1873,9 @@ class Indexer:
                             result.files_failed += 1
                             self._add_error(result, f"{path}: content changed after hashing")
                             continue
+                        search_content, content_chars, content_truncated = (
+                            _file_search_content(source)
+                        )
                         extracted = extract_symbols(
                             source,
                             language,
@@ -1846,6 +1903,9 @@ class Indexer:
                         edges=extracted.edges,
                         imports=extracted.imports,
                         bindings=extracted.bindings,
+                        search_content=search_content,
+                        content_chars=content_chars,
+                        content_truncated=content_truncated,
                     )
                     del source, extracted
                     batch.append(item)
@@ -1877,6 +1937,8 @@ class Indexer:
                     if explicit_scope:
                         if deleted_paths:
                             result.files_deleted = self.db.delete_files(conn, deleted_paths)
+                            for deleted_path in deleted_paths:
+                                skipped_manifest.pop(str(Path(deleted_path).resolve()), None)
                     else:
                         result.files_deleted = self.db.sync_deletions(conn, root=str(root))
             finally:
@@ -1899,8 +1961,36 @@ class Indexer:
                 result.aborted = True
                 result.abort_reason = str(exc)
             except Exception as exc:  # noqa: BLE001 - indexing remains usable without tiers
+                result.aborted = True
+                result.abort_reason = f"linker failed: {type(exc).__name__}: {exc}"
                 self._add_error(result, f"linker: {type(exc).__name__}: {exc}")
 
+        if result.files_failed and not result.aborted:
+            result.aborted = True
+            result.abort_reason = (
+                f"{result.files_failed} file(s) failed to index; "
+                "the index is incomplete, rerun after fixing unreadable files"
+            )
+
+        complete = (
+            completed
+            and not result.aborted
+            and result.files_failed == 0
+            and not result.errors
+        )
+        self.db.set_metadata(status_key, "complete" if complete else "incomplete")
+        if complete:
+            self.db.set_metadata(
+                f"skipped_files:{root}",
+                json.dumps(
+                    {
+                        path: [round(float(mtime), 6), int(size)]
+                        for path, (mtime, size) in sorted(skipped_manifest.items())
+                    },
+                    separators=(",", ":"),
+                    sort_keys=True,
+                ),
+            )
         result.git_head = git_head_for(root)
         self.db.register_root(str(root), git_head=result.git_head, indexed_at=utc_now())
         result.elapsed_sec = time.monotonic() - started
@@ -1920,11 +2010,34 @@ class Indexer:
             deleted_paths=deleted_paths,
         )
 
+    def _skipped_manifest(self, root: str) -> dict[str, tuple[float, int]]:
+        raw = self.db.get_metadata(f"skipped_files:{root}", "")
+        if not raw:
+            return {}
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
+        if not isinstance(payload, dict):
+            return {}
+        parsed: dict[str, tuple[float, int]] = {}
+        for path, value in payload.items():
+            if (
+                isinstance(path, str)
+                and isinstance(value, list)
+                and len(value) == 2
+                and isinstance(value[0], (int, float))
+                and isinstance(value[1], int)
+            ):
+                parsed[path] = (float(value[0]), int(value[1]))
+        return parsed
+
     def fast_changes(self, repo_path: str | Path) -> DirtyScan:
         """mtime/size scan with ``os.scandir``; no file contents are read."""
         root = Path(repo_path).expanduser().resolve()
         started = time.perf_counter()
         manifest = self.db.file_manifest(str(root))
+        skipped = self._skipped_manifest(str(root))
         scan = DirtyScan(root=str(root))
         if not root.is_dir():
             scan.deleted = sorted(manifest)
@@ -1957,6 +2070,13 @@ class Indexer:
                         seen.add(path)
                         previous = manifest.get(path)
                         if previous is None:
+                            known_skip = skipped.get(path)
+                            if (
+                                known_skip is not None
+                                and abs(known_skip[0] - stat.st_mtime) <= 1e-6
+                                and known_skip[1] == stat.st_size
+                            ):
+                                continue
                             scan.new.append(path)
                         elif abs(previous[0] - stat.st_mtime) > 1e-6 or previous[1] != stat.st_size:
                             scan.modified.append(path)

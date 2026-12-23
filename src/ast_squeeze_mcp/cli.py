@@ -111,6 +111,7 @@ def _cmd_install_skill(args: argparse.Namespace) -> int:
                     "type": "local",
                     "command": [command, "serve"],
                     "cwd": ".",
+                    "codemode": False,
                 }
             }
         },
@@ -205,21 +206,61 @@ AGENT_INSTRUCTIONS = (
     "the task is a single short\n"
     "  literal lookup (under about eight words, with no identifier, file path, or "
     "cross-file relation).\n"
-    "- Run `index_repo` once if needed; query tools also auto-index the workspace when "
-    "`auto_sync=true` (the default).\n"
-    "- Use `search_symbols` (concise response format by default), then `get_symbol_body`, "
-    "`find_callers`,\n"
-    "  `find_callees`, or `analyze_blast_radius`.\n"
-    "- For issue-to-edit tasks that may touch multiple files, do not stop at the first "
-    "match: after\n"
-    "  finding one relevant symbol, make one targeted follow-up query for related symbols "
-    "or terms and\n"
-    "  include every distinct relevant file you can justify, up to five.\n"
-    "- Keep `search_symbols` to at most two targeted queries; do not reformulate the same "
-    "query.\n"
-    "- Use built-in grep, glob, or read for simple literal lookups.\n"
-    "- Use `run_compact_cmd` for long test, build, or log output, not for file listing "
-    "or code search.\n"
+    "- These routing instructions are already loaded. Do not call the skill tool or "
+    "reload SKILL.md.\n"
+    "- Call the ast-squeeze tools directly by tool name (`index_repo`, `search_symbols`, "
+    "`search_files`,\n"
+    "  `get_symbol_body`, `get_file_slice`, `find_callers`, `find_callees`, "
+    "`analyze_blast_radius`). Do not call `search()` or any tool-discovery function to "
+    "look for them.\n"
+    "- Query tools auto-index the workspace when `auto_sync=true` (the default), so do "
+    "not call `index_repo` by default. Call it only for an explicit pre-index, retry "
+    "after an indexing error, or when a query reports the index is unindexed/stale; "
+    "an already-complete index is reused.\n"
+    "- Always use the concise response format; do not request detailed search results "
+    "for routine work.\n"
+    "- `search_symbols` searches indexed symbol names, qualified names, signatures, "
+    "docstrings, and bounded symbol context; it does not search arbitrary file text. "
+    "Use targeted symbol queries rather than repeated speculative reformulations. There "
+    "is no fixed query cap: run additional targeted queries when each has a clear "
+    "purpose, but do not issue more than two near-duplicate searches for the same "
+    "concept. Once the same concept keeps being searched, inspect the strongest "
+    "candidates already returned or switch to `search_files` or graph tools.\n"
+    "- `search_files` searches indexed file names, imports, and bounded source text, "
+    "including files with no symbols (import-only files, setup/config chunks, glue). "
+    "Use it when symbol search is unproductive or the issue mentions imports/reexports, "
+    "setup/config text, error strings, or file content not found as a symbol. Results "
+    "include bounded snippets: treat every top result whose snippet matches the issue "
+    "as a candidate, not only rank 1. Inspect plausible hits (especially version "
+    "conditionals, imports, setup/config, and wrapper/helper code) with "
+    "`get_file_slice`/`get_symbol_body` before issuing another search; never keep "
+    "issuing near-duplicate searches while a plausible hit is still uninspected.\n"
+    "- After finding a relevant symbol, read definitions with `get_symbol_body` and trace "
+    "relationships with `find_callers`, `find_callees`, or `analyze_blast_radius`. Use "
+    "`get_file_slice` for a bounded line range or symbol-less file/chunk. Do not use "
+    "shell, `run_compact_cmd`, `sed`, `cat`, or full-file reads to re-fetch source those "
+    "tools cover. For bugs in a shared helper called by multiple wrappers, decorators, "
+    "or handlers, follow callers and include every wrapper/handler in a separate file "
+    "that calls the helper with the same problematic pattern; do not stop at only the "
+    "deepest helper or the first wrapper.\n"
+    "- Before the final answer for any multi-file task, audit candidates: enumerate "
+    "every distinct file whose symbols/contents were retrieved or inspected and every "
+    "file returned by caller/callee queries; inspect plausible uninspected candidates "
+    "first; verify each independently supports the issue; follow callers/callees, "
+    "sibling handlers/variants, and direct imports/reexports for strong candidates; "
+    "include every supported relevant file up to five. Call "
+    "`audit_candidates(selected_files=[...])` before finalizing and resolve every "
+    "warning: inspect plausible uninspected candidates, include inspected files on the "
+    "failing path, or drop unsupported selections. An inspected file on the failing "
+    "path must be included unless it is clearly unrelated or a false positive. Do not "
+    "omit a relevant file merely because another appears to be the primary "
+    "implementation, and do not blindly include uninspected or unsupported files.\n"
+    "- Use built-in grep, glob, or read for simple literal/regex lookups or when AST "
+    "and file-search results are not useful.\n"
+    "- Reserve `run_compact_cmd` and shell for executable commands, tests, builds, and "
+    "long log output; do not use them for file listing, source reading, or code search. "
+    "Keep shell available when a command genuinely needs execution or AST/file tools "
+    "cannot answer.\n"
 )
 
 
@@ -274,11 +315,13 @@ def _merge_opencode_config(
             "type": "local",
             "command": [command, "serve"],
             "cwd": ".",
+            "codemode": False,
         }
     elif isinstance(server, dict):
         server.setdefault("type", "local")
         server.setdefault("command", [command, "serve"])
         server.setdefault("cwd", ".")
+        server.setdefault("codemode", False)
     else:
         raise ValueError('"mcp.servers.ast-squeeze" must be an object')
 
@@ -305,6 +348,19 @@ def _merge_opencode_config(
                 "action": "ast-squeeze_run_compact_cmd",
                 "resource": "*",
                 "effect": "ask",
+            }
+        )
+    if not any(
+        isinstance(rule, dict)
+        and rule.get("action") == "skill"
+        and rule.get("resource") == "ast-squeeze"
+        for rule in permissions
+    ):
+        permissions.append(
+            {
+                "action": "skill",
+                "resource": "ast-squeeze",
+                "effect": "deny",
             }
         )
 
