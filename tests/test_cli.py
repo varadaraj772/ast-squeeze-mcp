@@ -44,6 +44,9 @@ def test_install_command_configures_opencode(tmp_path: Path, monkeypatch, capsys
     assert "do not call `index_repo` by default" in instruction_text
     assert "`search_files`" in instruction_text
     assert "`get_file_slice`" in instruction_text
+    assert "`investigate_issue`" in instruction_text
+    assert "top_uninspected" in instruction_text
+    assert "strict=true" in instruction_text
     assert "there is no fixed query cap" in instruction_text
     assert "near-duplicate searches" in instruction_text
     assert "inspect plausible hits" in instruction_text
@@ -59,6 +62,9 @@ def test_install_command_configures_opencode(tmp_path: Path, monkeypatch, capsys
     assert "do not call `index_repo` by default" in skill_text
     assert "`search_files`" in skill_text
     assert "`get_file_slice`" in skill_text
+    assert "investigate_issue" in skill_text
+    assert "top_uninspected" in skill_text
+    assert "strict=true" in skill_text
     assert "there is no fixed query cap" in skill_text
     assert "near-duplicate searches" in skill_text
     assert "inspect plausible hits" in skill_text
@@ -129,6 +135,75 @@ def test_install_command_global_uses_absolute_skill_instruction(
     config_path = home / ".config" / "opencode" / "opencode.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
     assert str(instructions) in config["instructions"]
+
+
+def test_install_command_supports_no_shell_for_opencode(tmp_path: Path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["install", "--client", "opencode", "--no-shell"]) == 0
+    config = json.loads((tmp_path / "opencode.json").read_text(encoding="utf-8"))
+    shell_rule = next(
+        rule
+        for rule in config["permissions"]
+        if rule.get("action") == "ast-squeeze_run_compact_cmd"
+    )
+    assert shell_rule["effect"] == "deny"
+
+
+def test_install_command_configures_claude_code(tmp_path: Path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["install", "--client", "claude-code"]) == 0
+    config = json.loads((tmp_path / ".mcp.json").read_text(encoding="utf-8"))
+    server = config["mcpServers"]["ast-squeeze"]
+    assert server["args"] == ["serve"]
+    assert (tmp_path / ".claude" / "skills" / "ast-squeeze" / "SKILL.md").is_file()
+    instructions = (tmp_path / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "<!-- ast-squeeze:start -->" in instructions
+    assert "audit_candidates(selected_files=[...])" in instructions
+    assert cli.main(["install", "--client", "claude-code"]) == 0
+    again = (tmp_path / "CLAUDE.md").read_text(encoding="utf-8")
+    assert again.count("<!-- ast-squeeze:start -->") == 1
+
+
+def test_install_command_configures_cursor(tmp_path: Path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["install", "--client", "cursor", "--no-shell"]) == 0
+    config = json.loads((tmp_path / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+    server = config["mcpServers"]["ast-squeeze"]
+    assert server["env"]["AST_SQUEEZE_DISABLE_SHELL"] == "1"
+    rule = (tmp_path / ".cursor" / "rules" / "ast-squeeze.mdc").read_text(
+        encoding="utf-8"
+    )
+    assert "alwaysApply: true" in rule
+    assert "audit_candidates(selected_files=[...])" in rule
+    assert (tmp_path / ".cursor" / "skills" / "ast-squeeze" / "SKILL.md").is_file()
+
+
+def test_install_command_configures_codex(tmp_path: Path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["install", "--client", "codex", "--no-shell"]) == 0
+    config = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
+    assert "[mcp_servers.ast-squeeze]" in config
+    assert 'args = ["serve"]' in config
+    assert 'AST_SQUEEZE_DISABLE_SHELL = "1"' in config
+    instructions = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert "<!-- ast-squeeze:start -->" in instructions
+    assert "audit_candidates(selected_files=[...])" in instructions
+    assert (tmp_path / ".codex" / "skills" / "ast-squeeze" / "SKILL.md").is_file()
+    assert cli.main(["install", "--client", "codex", "--no-shell"]) == 0
+    again = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
+    assert again.count("[mcp_servers.ast-squeeze]") == 1
 
 
 def test_install_command_rejects_invalid_config(tmp_path: Path, monkeypatch, capsys):

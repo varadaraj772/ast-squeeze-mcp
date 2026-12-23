@@ -139,6 +139,7 @@ class FileHit(BaseModel):
     file_path: str
     language: str
     matched_in: list[str]
+    match_line: int = 1
     snippet: str
     score: float = 0.0
     content_chars: int = 0
@@ -150,7 +151,7 @@ class FileHit(BaseModel):
         data = handler(self)
         if self._detailed:
             return data
-        keys = ("file_path", "language", "matched_in", "snippet")
+        keys = ("file_path", "language", "matched_in", "match_line", "snippet")
         return {key: data[key] for key in keys if key in data}
 
 
@@ -291,11 +292,35 @@ class CandidateAuditResult(BaseModel):
     surfaced: list[str]
     inspected: list[str]
     uninspected: list[str]
+    top_uninspected: list[str] = Field(default_factory=list)
     selected: list[str] | None = None
     omitted_inspected: list[str] = Field(default_factory=list)
     unsupported_selected: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     clean: bool = True
+
+
+class InvestigateCandidate(BaseModel):
+    file_path: str
+    score: float
+    reasons: list[str]
+    match_line: int = 1
+    matched_symbols: list[SymbolHit] = Field(default_factory=list)
+    related_files: list[str] = Field(default_factory=list)
+    excerpt_start_line: int | None = None
+    excerpt_end_line: int | None = None
+    excerpt: str = ""
+
+
+class InvestigateIssueResult(BaseModel):
+    query: str
+    candidates: list[InvestigateCandidate]
+    related_files: list[str]
+    warnings: list[str] = Field(default_factory=list)
+    next_step: str = ""
+    stale: bool = False
+    auto_synced: bool = False
+    sync_ms: float = 0.0
 
 
 # --------------------------------------------------------------------------- helpers
@@ -462,6 +487,23 @@ def _snippet_around_match(text: str, terms: list[str], max_chars: int) -> str:
     return f"{prefix}{segment[:budget].rstrip()}{suffix}"
 
 
+def _match_line(text: str, terms: list[str], query_lower: str) -> int:
+    if not text:
+        return 1
+    lines = text.splitlines()
+    best_line = 1
+    best_score = 0
+    for number, line in enumerate(lines, start=1):
+        lowered = line.lower()
+        score = sum(1 for term in terms if term and term in lowered)
+        if query_lower and query_lower in lowered:
+            score += 100
+        if score > best_score:
+            best_score = score
+            best_line = number
+    return best_line
+
+
 def _file_hit(
     row: dict[str, Any],
     query: str,
@@ -498,10 +540,12 @@ def _file_hit(
     max_chars = (
         DETAILED_FILE_SNIPPET_CHARS if detailed else CONCISE_FILE_SNIPPET_CHARS
     )
+    line_source = fields["content"] or snippet_source
     hit = FileHit(
         file_path=_display_path(str(row["file_path"]), repo_root),
         language=str(row.get("language") or ""),
         matched_in=matched,
+        match_line=_match_line(line_source, terms, query_lower),
         snippet=_snippet_around_match(snippet_source, terms, max_chars),
         score=round(float(row.get("score") or 0.0), 4),
         content_chars=int(row.get("content_chars") or 0),
@@ -869,7 +913,13 @@ def create_server(
     resource_limits = limits or ResourceLimits()
 
     tracker_lock = threading.Lock()
-    tracker: dict[str, Any] = {"root": None, "surfaced": set(), "inspected": set()}
+    tracker: dict[str, Any] = {
+        "root": None,
+        "surfaced": set(),
+        "inspected": set(),
+        "surface_counts": {},
+        "priority": set(),
+    }
 
     def _candidate_root() -> str:
         active = db.active_root()
@@ -885,12 +935,17 @@ def create_server(
             return _display_path(str(path), root)
         return path.as_posix()
 
+    def _clear_tracker_locked() -> None:
+        tracker["surfaced"] = set()
+        tracker["inspected"] = set()
+        tracker["surface_counts"] = {}
+        tracker["priority"] = set()
+
     def _ensure_tracker_locked() -> str:
         root = _candidate_root()
         if tracker["root"] != root:
             tracker["root"] = root
-            tracker["surfaced"] = set()
-            tracker["inspected"] = set()
+            _clear_tracker_locked()
         return root
 
     def _reset_candidates(root: str | None = None) -> None:
@@ -899,16 +954,20 @@ def create_server(
                 str(Path(root).resolve()) if root else _candidate_root()
             )
             tracker["root"] = resolved
-            tracker["surfaced"] = set()
-            tracker["inspected"] = set()
+            _clear_tracker_locked()
 
-    def _record_surfaced(paths: Any) -> None:
+    def _record_surfaced(paths: Any, *, priority: bool = False) -> None:
         with tracker_lock:
             root = _ensure_tracker_locked()
             for path in paths:
                 normalized = _normalize_candidate_path(str(path), root)
-                if normalized:
-                    tracker["surfaced"].add(normalized)
+                if not normalized:
+                    continue
+                tracker["surfaced"].add(normalized)
+                counts = tracker["surface_counts"]
+                counts[normalized] = int(counts.get(normalized, 0)) + 1
+                if priority:
+                    tracker["priority"].add(normalized)
 
     def _record_inspected(file_path: str) -> None:
         with tracker_lock:
@@ -927,7 +986,8 @@ def create_server(
             "when explicit indexing is needed (an up-to-date index is reused). Use "
             "search_symbols for indexed symbol names/signatures/docstrings, search_files "
             "for file names, imports, and bounded source text (including files with no "
-            "symbols), get_symbol_body/get_file_slice for bounded source inspection, and "
+            "symbols), investigate_issue for one-call ranked candidates/excerpts/related "
+            "files, get_symbol_body/get_file_slice for bounded source inspection, and "
             "find_callers/find_callees/analyze_blast_radius for graph relationships. "
             "Query tools default to response_format='concise'; request 'detailed' only "
             "when scores, snippets, or ranks are needed. Prefer built-in grep/glob/read "
@@ -938,7 +998,7 @@ def create_server(
             "every retrieved/inspected file for independent relevance, include every "
             "supported wrapper/handler on the failing path, and include strong candidates "
             "up to five. Call audit_candidates(selected_files=[...]) before finalizing and "
-            "resolve its warnings: inspect plausible uninspected candidates, include "
+            "resolve its warnings: inspect top_uninspected/plausible candidates, include "
             "inspected files on the failing path, or drop unsupported selections. "
             "run_compact_cmd runs shell commands in the given cwd and returns "
             "compact combined stdout/stderr; reserve it for executable commands, tests, "
@@ -1039,6 +1099,172 @@ def create_server(
             query=query,
             count=len(hits),
             results=hits,
+            stale=sync.stale,
+            auto_synced=sync.reindexed,
+            sync_ms=sync.scan_ms,
+        )
+
+    @server.tool(annotations=_INDEX_WRITE)
+    def investigate_issue(
+        query: str,
+        limit: int = 8,
+        excerpt_lines: int = 30,
+        max_tokens: int = 1200,
+        auto_sync: bool = True,
+    ) -> InvestigateIssueResult:
+        """Run one bounded issue-to-edit investigation: search symbols and file text,
+        merge/rank candidates, expand caller/callee relationships, and return source
+        excerpts for the top candidates. Use this first for multi-file localization,
+        then inspect related or prioritized candidates and call audit_candidates before
+        finalizing. ``limit`` is capped at 20, ``excerpt_lines`` at 80, and
+        ``max_tokens`` per excerpt at 4000."""
+        query_text = (query or "").strip()
+        if not query_text:
+            raise ToolError("query must not be empty")
+        candidate_limit = max(1, min(int(limit), 20))
+        line_budget = max(5, min(int(excerpt_lines), 80))
+        token_budget = max(200, min(int(max_tokens), 4000))
+        sync = _sync_before_query(db, resource_limits, auto_sync)
+        root = db.active_root()
+        root_path = Path(root).resolve() if root else Path.cwd().resolve()
+        file_rows = db.search_files(query_text, limit=max(candidate_limit * 2, 10))
+        symbol_rows = db.search_symbols(query_text, limit=max(candidate_limit * 2, 10))
+
+        candidates: dict[str, dict[str, Any]] = {}
+        surfaced: list[str] = []
+
+        def ensure_candidate(file_path: str, match_line: int = 1) -> dict[str, Any]:
+            item = candidates.setdefault(
+                file_path,
+                {
+                    "file_path": file_path,
+                    "score": 0.0,
+                    "reasons": [],
+                    "match_line": max(1, int(match_line or 1)),
+                    "matched_symbols": [],
+                    "related_files": set(),
+                },
+            )
+            if match_line and (
+                item["match_line"] <= 1 or int(match_line) < item["match_line"]
+            ):
+                item["match_line"] = max(1, int(match_line))
+            return item
+
+        for rank, row in enumerate(file_rows, start=1):
+            hit = _file_hit(row, query_text, detailed=False, repo_root=root)
+            surfaced.append(hit.file_path)
+            item = ensure_candidate(hit.file_path, hit.match_line)
+            item["score"] += 12.0 / rank
+            if "file_search" not in item["reasons"]:
+                item["reasons"].append("file_search")
+            if hit.match_line and item["match_line"] <= 1:
+                item["match_line"] = hit.match_line
+
+        symbol_candidates: list[tuple[float, dict[str, Any]]] = []
+        for rank, row in enumerate(symbol_rows, start=1):
+            hit = _symbol_hit(row, concise=True, repo_root=root)
+            surfaced.append(hit.file_path)
+            item = ensure_candidate(hit.file_path, hit.start_line)
+            item["score"] += 15.0 / rank
+            if "symbol" not in item["reasons"]:
+                item["reasons"].append("symbol")
+            item["matched_symbols"].append(hit)
+            symbol_candidates.append((15.0 / rank, item))
+
+        related_global: set[str] = set()
+        top_symbol_items = [
+            item for _, item in sorted(symbol_candidates, key=lambda pair: -pair[0])[:5]
+        ]
+        for item in top_symbol_items:
+            ids = [int(symbol.id) for symbol in item["matched_symbols"][:2]]
+            if not ids:
+                continue
+            related: set[str] = set()
+            for row in db.caller_rows_by_callee_ids(ids, limit=12):
+                related.add(_display_path(str(row["file_path"]), root))
+            for row in db.callee_rows_by_caller_ids(ids, limit=12):
+                if row.get("resolved_file_path"):
+                    related.add(_display_path(str(row["resolved_file_path"]), root))
+            related.discard(item["file_path"])
+            item["related_files"].update(related)
+            related_global.update(related)
+            for rel in sorted(related):
+                rel_item = ensure_candidate(rel)
+                rel_item["score"] += 0.5
+                if "caller/callee" not in rel_item["reasons"]:
+                    rel_item["reasons"].append("caller/callee")
+            surfaced.extend(sorted(related))
+
+        _record_surfaced(surfaced)
+        if related_global:
+            _record_surfaced(sorted(related_global), priority=True)
+
+        ordered = sorted(
+            candidates.values(), key=lambda item: (-item["score"], item["file_path"])
+        )[:candidate_limit]
+        output: list[InvestigateCandidate] = []
+        for item in ordered:
+            rel = str(item["file_path"])
+            excerpt = ""
+            excerpt_start: int | None = None
+            excerpt_end: int | None = None
+            path = (root_path / rel).resolve()
+            if path.is_file():
+                try:
+                    path.relative_to(root_path)
+                    lines = _read_file_lines(path, resource_limits.max_file_bytes)
+                except (OSError, ValueError):
+                    lines = []
+                if lines:
+                    anchor = max(1, min(int(item["match_line"]), len(lines)))
+                    start = max(1, anchor - 4)
+                    end = min(len(lines), start + line_budget - 1)
+                    if end - start + 1 < line_budget:
+                        start = max(1, end - line_budget + 1)
+                    kept: list[str] = []
+                    for line in lines[start - 1 : end]:
+                        candidate_text = "\n".join([*kept, line])
+                        if count_tokens(candidate_text) <= token_budget:
+                            kept.append(line)
+                        else:
+                            if not kept:
+                                kept.append(line[: token_budget * 4])
+                            break
+                    if kept:
+                        excerpt_start = start
+                        excerpt_end = start + len(kept) - 1
+                        excerpt = "\n".join(kept)
+                        _record_inspected(rel)
+            output.append(
+                InvestigateCandidate(
+                    file_path=rel,
+                    score=round(float(item["score"]), 4),
+                    reasons=list(item["reasons"]),
+                    match_line=max(1, int(item["match_line"])),
+                    matched_symbols=list(item["matched_symbols"]),
+                    related_files=sorted(str(path) for path in item["related_files"]),
+                    excerpt_start_line=excerpt_start,
+                    excerpt_end_line=excerpt_end,
+                    excerpt=excerpt,
+                )
+            )
+
+        warnings: list[str] = []
+        if not output:
+            warnings.append(
+                "No candidates found; try search_symbols/search_files with a symbol name, "
+                "error string, or file-specific term."
+            )
+        return InvestigateIssueResult(
+            query=query_text,
+            candidates=output,
+            related_files=sorted(related_global),
+            warnings=warnings,
+            next_step=(
+                "Review candidate excerpts, inspect prioritized or related files as needed, "
+                "then call audit_candidates(selected_files=[...]) before finalizing."
+            ),
             stale=sync.stale,
             auto_synced=sync.reindexed,
             sync_ms=sync.scan_ms,
@@ -1226,7 +1452,7 @@ def create_server(
         )
         paths = {caller.file_path for caller in callers}
         paths.update(str(row["file_path"]) for row in matched)
-        _record_surfaced(paths)
+        _record_surfaced(paths, priority=True)
         return _attach_tokens_saved(db, result, paths)
 
     @server.tool(annotations=_INDEX_WRITE)
@@ -1300,7 +1526,7 @@ def create_server(
         )
         paths = {callee.resolved_file_path for callee in callees if callee.resolved_file_path}
         paths.update(str(row["file_path"]) for row in matched)
-        _record_surfaced(paths)
+        _record_surfaced(paths, priority=True)
         return _attach_tokens_saved(db, result, paths)
 
     @server.tool(annotations=_INDEX_WRITE)
@@ -1371,7 +1597,7 @@ def create_server(
         )
         paths = set(files)
         paths.update(str(row["file_path"]) for row in matched)
-        _record_surfaced(paths)
+        _record_surfaced(paths, priority=True)
         return _attach_tokens_saved(db, result, paths)
 
     @server.tool(annotations=_SHELL)
@@ -1489,24 +1715,38 @@ def create_server(
     @server.tool(annotations=_READ_ONLY)
     def audit_candidates(
         selected_files: list[str] | None = None,
+        strict: bool = False,
     ) -> CandidateAuditResult:
         """Audit the session's retrieval funnel before finalizing an answer.
         Census files surfaced by search/files/graph tools versus files inspected with
         get_symbol_body/get_file_slice. Pass ``selected_files`` (the planned final
         answer) to flag selected-but-uninspected files and inspected-but-omitted files.
-        Resolve warnings by inspecting plausible uninspected candidates, including
-        inspected files on the failing path, or dropping unsupported selections."""
+        ``top_uninspected`` prioritizes candidates surfaced repeatedly or through
+        call-graph tools. Resolve warnings by inspecting plausible uninspected
+        candidates, including inspected files on the failing path, or dropping
+        unsupported selections. With ``strict=true``, warnings raise a tool error."""
         with tracker_lock:
             root = _ensure_tracker_locked()
             surfaced = sorted(str(path) for path in tracker["surfaced"])
             inspected = sorted(str(path) for path in tracker["inspected"])
+            counts = dict(tracker["surface_counts"])
+            priority = set(tracker["priority"])
         inspected_set = set(inspected)
         uninspected = sorted(set(surfaced) - inspected_set)
+        top_uninspected = sorted(
+            uninspected,
+            key=lambda path: (
+                0 if path in priority else 1,
+                -int(counts.get(path, 0)),
+                path,
+            ),
+        )[:8]
         warnings: list[str] = []
         if uninspected:
+            preview = ", ".join(top_uninspected)
             warnings.append(
-                f"{len(uninspected)} surfaced candidate(s) were not inspected: "
-                + ", ".join(uninspected)
+                f"{len(uninspected)} surfaced candidate(s) were not inspected; "
+                f"start with: {preview}"
             )
         selected: list[str] | None = None
         omitted_inspected: list[str] = []
@@ -1532,11 +1772,14 @@ def create_server(
                     "inspected file(s) were omitted from selection: "
                     + ", ".join(omitted_inspected)
                 )
+        if strict and warnings:
+            raise ToolError("Candidate audit failed: " + " | ".join(warnings))
         return CandidateAuditResult(
             repo_root=root,
             surfaced=surfaced,
             inspected=inspected,
             uninspected=uninspected,
+            top_uninspected=top_uninspected,
             selected=selected,
             omitted_inspected=omitted_inspected,
             unsupported_selected=unsupported_selected,

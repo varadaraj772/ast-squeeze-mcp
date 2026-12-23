@@ -25,6 +25,7 @@ def test_lists_exact_tool_surface(server):
         "index_repo",
         "search_symbols",
         "search_files",
+        "investigate_issue",
         "get_symbol_body",
         "get_file_slice",
         "find_callers",
@@ -66,6 +67,7 @@ def test_lists_exact_tool_surface(server):
         "index_repo",
         "search_symbols",
         "search_files",
+        "investigate_issue",
         "get_symbol_body",
         "get_file_slice",
         "find_callers",
@@ -238,6 +240,7 @@ def test_search_files_finds_symbol_less_imports_and_content(
     assert import_hit["language"] == "python"
     assert "imports" in import_hit["matched_in"]
     assert "contextlib" in import_hit["snippet"]
+    assert import_hit["match_line"] == 2
     assert "score" not in import_hit
     assert "content_chars" not in import_hit
     assert str(repo) not in json.dumps(imports)
@@ -253,6 +256,7 @@ def test_search_files_finds_symbol_less_imports_and_content(
     )
     assert "content" in setup_hit["matched_in"]
     assert "install_requires" in setup_hit["snippet"]
+    assert setup_hit["match_line"] == 6
     assert len(setup_hit["snippet"]) <= 200
 
     assert_content = call_tool(
@@ -483,6 +487,45 @@ def test_get_file_slice_requires_indexed_workspace(tmp_path: Path, monkeypatch):
         server, "get_file_slice", {"file_path": "some.py"}
     )
     assert "not indexed" in message.lower()
+
+
+def test_investigate_issue_returns_ranked_excerpts_and_tracks_inspection(
+    server, repo: Path
+):
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+    result = call_tool(
+        server,
+        "investigate_issue",
+        {"query": "parse_config incomplete config", "limit": 5, "excerpt_lines": 12},
+    )
+    assert result["candidates"]
+    top = next(
+        item for item in result["candidates"] if item["file_path"] == "pkg/core.py"
+    )
+    assert "symbol" in top["reasons"]
+    assert any(
+        symbol["name"] == "parse_config" for symbol in top["matched_symbols"]
+    )
+    assert "def parse_config" in top["excerpt"]
+    assert top["excerpt_start_line"] >= 1
+    assert result["next_step"]
+    audit = call_tool(server, "audit_candidates", {})
+    assert "pkg/core.py" in audit["inspected"]
+
+    empty = call_tool_error(server, "investigate_issue", {"query": "   "})
+    assert "query must not be empty" in empty
+
+
+def test_audit_candidates_prioritizes_and_supports_strict_mode(server, repo: Path):
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+    call_tool(server, "search_files", {"query": "unique_util_marker", "limit": 5})
+    call_tool(server, "find_callers", {"symbol_name": "parse_config"})
+    audit = call_tool(server, "audit_candidates", {})
+    assert audit["top_uninspected"]
+    assert "pkg/core.py" in audit["top_uninspected"]  # graph-priority candidate ranks first
+    strict_error = call_tool_error(server, "audit_candidates", {"strict": True})
+    assert "Candidate audit failed" in strict_error
+    assert "surfaced candidate" in strict_error
 
 
 def test_audit_candidates_tracks_funnel_and_selection(server, repo: Path):

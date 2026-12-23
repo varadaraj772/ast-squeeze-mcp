@@ -7,7 +7,7 @@
 ## Audience and positioning
 
 - Built for small-to-medium engineering teams and enterprise platform teams using coding agents in fresh checkouts, CI, sandboxes, worktrees, or small/medium workspaces.
-- Differentiators: no LSP fleet, daemon, hosted service, embedding API key, or cloud index; auto-index on first query; `audit_candidates` catches surfaced-but-uninspected and inspected-but-omitted files.
+- Differentiators: no LSP fleet, daemon, hosted service, embedding API key, or cloud index; auto-index on first query; `investigate_issue` gives one-call ranked candidates/excerpts/related files; `audit_candidates` catches surfaced-but-uninspected and inspected-but-omitted files with prioritized `top_uninspected` and optional strict mode.
 - Current language support: Python, TypeScript/TSX, JavaScript.
 - Do not reposition it as an LSP/refactoring replacement (Serena), enterprise cross-repo search (Sourcegraph), or 35–165 language graph platform (code-review-graph/codebase-memory-mcp). See `PRODUCT.md` and `docs/ALTERNATIVES.md`.
 - No monetization/pricing content in this repo.

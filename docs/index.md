@@ -13,8 +13,9 @@ title: ast-squeeze-mcp
 
 - Tree-sitter + SQLite index for Python, TypeScript/TSX, and JavaScript.
 - Auto-indexes on the first query; incremental updates by content hash.
-- Symbol/file/import search, callers/callees/blast radius, bounded source slices, and compact terminal output.
-- **`audit_candidates(selected_files=[...])`** catches files an agent surfaced but never inspected, selected without inspection, or inspected but omitted from the final answer.
+- `investigate_issue` one-call candidate ranking + excerpts + related files, symbol/file/import search with match lines, callers/callees/blast radius, bounded source slices, and compact terminal output.
+- **`audit_candidates(selected_files=[...])`** catches files an agent surfaced but never inspected, selected without inspection, or inspected but omitted from the final answer; prioritized `top_uninspected` and optional `strict=true`.
+- One-command setup for OpenCode, Claude Code, Codex, and Cursor with optional `--no-shell`.
 
 ## Install (v0.1.0 release)
 
@@ -37,8 +38,9 @@ Small-to-medium engineering teams and enterprise platform teams deploying coding
 
 | Tool | Purpose |
 |---|---|
+| `investigate_issue` | One-call ranked candidates, excerpts, related files |
 | `search_symbols` | Indexed symbol names, signatures, docstrings |
-| `search_files` | File names, imports, bounded source text including symbol-less chunks |
+| `search_files` | File names, imports, bounded source text including symbol-less chunks + `match_line` |
 | `get_symbol_body` / `get_file_slice` | Bounded source slices |
 | `find_callers` / `find_callees` / `analyze_blast_radius` | Import-aware graph relationships |
 | `audit_candidates` | Session retrieval-funnel audit and final coverage warnings |

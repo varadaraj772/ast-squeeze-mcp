@@ -137,9 +137,18 @@ Default database path: `./.ast-squeeze/index.db`, overridable with `--db` or `AS
 
 ### Other MCP clients
 
-After `pip install .`, point any stdio MCP client at the installed executable. The workspace is the directory you launch the client from; `serve` accepts the database path through `--db` or `AST_SQUEEZE_DB` (default `./.ast-squeeze/index.db`).
+After `pip install .`, `ast-squeeze-mcp install --client <client>` configures the supported clients automatically:
 
-**Claude Code:**
+```bash
+ast-squeeze-mcp install --client opencode      # OpenCode project config + skill + instructions
+ast-squeeze-mcp install --client claude-code   # .mcp.json + .claude skill + CLAUDE.md instructions
+ast-squeeze-mcp install --client cursor        # .cursor/mcp.json + rules + skill
+ast-squeeze-mcp install --client codex         # ~/.codex/config.toml + AGENTS.md + skill
+```
+
+Add `--no-shell` to configure `AST_SQUEEZE_DISABLE_SHELL=1`/deny the shell tool; use `--global` or `--config <path>` for global/custom config locations. The workspace is the directory you launch the client from; `serve` accepts the database path through `--db` or `AST_SQUEEZE_DB` (default `./.ast-squeeze/index.db`).
+
+**Claude Code manual alternative:**
 
 ```bash
 claude mcp add ast-squeeze -- /absolute/path/to/ast-squeeze-mcp serve
@@ -239,6 +248,7 @@ Tools publish conservative MCP tool hints. Query tools default to `auto_sync=tru
 | `index_repo` | false | false | true | false |
 | `search_symbols` | false | false | true | false |
 | `search_files` | false | false | true | false |
+| `investigate_issue` | false | false | true | false |
 | `get_symbol_body` | true | false | true | false |
 | `get_file_slice` | true | false | true | false |
 | `find_callers` | false | false | true | false |
@@ -293,19 +303,21 @@ All tools return Pydantic-validated structured content plus a JSON text block. E
 | --- | --- | --- |
 | `index_repo` | `repo_path: str = "."`, `force: bool = False`, `min_free_ram_mb: int = 512` | `repo_root`, file/ symbol/ edge counts, skip and failure counters, `elapsed_sec`, `available_ram_mb`, `reused`, `aborted`, `abort_reason`, `git_head`, `resolution_counts`, `errors[]` |
 | `search_symbols` | `query: str`, `kind: str \| None = None`, `limit: int = 10`, `mode: str = "lexical"`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `query`, `kind`, `count`, `results[]` (concise: `{id, name, qualified_name, kind, file_path, start_line, end_line, signature, docstring}`, with repo-relative `file_path`; detailed adds `score`, `doc_snippet`, `lexical_rank`, `dense_rank`), `mode`, `fallback_reason`, `stale`, `auto_synced`, `sync_ms` |
-| `search_files` | `query: str`, `limit: int = 10`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `query`, `count`, `results[]` (concise: `{file_path, language, matched_in, snippet}`, repo-relative; detailed adds `score`, `content_chars`, `content_truncated`), `stale`, `auto_synced`, `sync_ms` |
+| `search_files` | `query: str`, `limit: int = 10`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `query`, `count`, `results[]` (concise: `{file_path, language, matched_in, match_line, snippet}`, repo-relative; detailed adds `score`, `content_chars`, `content_truncated`), `stale`, `auto_synced`, `sync_ms` |
+| `investigate_issue` | `query: str`, `limit: int = 8`, `excerpt_lines: int = 30`, `max_tokens: int = 1200`, `auto_sync: bool = True` | `query`, `candidates[]` (`file_path`, `score`, `reasons`, `match_line`, `matched_symbols[]`, `related_files[]`, bounded excerpt line range/code), `related_files[]`, `warnings[]`, `next_step`, `stale`, `auto_synced`, `sync_ms` |
 | `get_symbol_body` | `symbol_id: int \| None = None`, `qualified_name: str \| None = None`, `context_lines: int = 2`, `max_lines: int = 160` | `symbol_id`, `name`, `qualified_name`, `kind`, repo-relative `file_path`, `start_line`, `end_line`, `context_start`, `context_end`, `code`, `truncated`, `ambiguous_matches` (`max_lines` capped at 800) |
 | `get_file_slice` | `file_path: str`, `start_line: int = 1`, `end_line: int \| None = None`, `max_lines: int = 120`, `max_tokens: int = 1200` | repo-relative `file_path`, `start_line`, `end_line`, `total_lines`, `code`, `truncated`, `truncated_reason` (`max_lines` capped at 400; `max_tokens` capped at 4000) |
 | `find_callers` | `symbol_name: str`, `limit: int = 25`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `symbol_name`, `found`, `matched_symbols[]` (compacted by `response_format`), `count`, `callers[]`: `{symbol_id, name, qualified_name, kind, file_path, start_line, line_number, via_name, resolution_tier, callee_symbol_id}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `sync_ms` |
 | `find_callees` | `symbol_name: str`, `limit: int = 25`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `symbol_name`, `found`, `matched_symbols[]` (compacted by `response_format`), `count`, `callees[]`: `{callee_name, edge_type, line_number, resolved_symbol_id, resolved_qualified_name, resolved_file_path, resolution_tier}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `sync_ms` |
 | `analyze_blast_radius` | `symbol_name: str`, `max_depth: int = 3`, `auto_sync: bool = True`, `response_format: "concise" \| "detailed" = "concise"` | `symbol_name`, `found`, `matched_symbols[]` (compacted by `response_format`), `total_affected`, `files_affected`, `levels[]`: `{depth, count, symbols[]: {symbol_id, name, qualified_name, kind, file_path, via_name, resolution_tier, callee_symbol_id}}`, `verdict`, `stale`, `tokens_saved`, `git_head`, `auto_synced`, `sync_ms` |
 | `run_compact_cmd` | `command: str`, `cwd: str = "."`, `timeout_sec: int = 30`, `max_tokens: int = 1500` | `exit_code`, `timed_out`, `truncated`, `text` (combined stdout and labelled stderr) |
-| `audit_candidates` | `selected_files: list[str] \| None = None` | `repo_root`, `surfaced[]`, `inspected[]`, `uninspected[]`, `selected[]`, `omitted_inspected[]`, `unsupported_selected[]`, `warnings[]`, `clean` |
+| `audit_candidates` | `selected_files: list[str] \| None = None`, `strict: bool = False` | `repo_root`, `surfaced[]`, `inspected[]`, `uninspected[]`, `top_uninspected[]`, `selected[]`, `omitted_inspected[]`, `unsupported_selected[]`, `warnings[]`, `clean` |
 | `get_token_savings` | none | `runs`, `raw_tokens`, `compressed_tokens`, `saved_tokens`, `saved_pct`, `by_tool[]`, `recent[]` |
 
 Notes:
 
-- `search_symbols` defaults to `mode="lexical"`: zero model download, FTS5 BM25, then OR and `LIKE` fallbacks. `score` is BM25; lower is better. Empty queries return no rows.
+- `investigate_issue` is the high-level issue-to-edit entry point: it merges `search_files` and `search_symbols`, ranks candidates, expands caller/callee files, returns bounded excerpts for the top candidates, and records inspection/surfacing state for `audit_candidates`.
+- `search_symbols` defaults to `mode="lexical"`: zero model download, FTS5 BM25, then OR and `LIKE` fallbacks. `score` is BM25; lower is better. Empty queries return no rows. `search_files` includes `match_line` (best matching line, preferring lines matching the most query terms) for direct slice targeting.
 - Query tools default to `response_format="concise"` to reduce agent context tokens; pass `"detailed"` only when scores, snippets, or rank metadata are needed. Concise hits omit empty fields and duplicate doc snippets, return repo-relative paths, and truncate long signature/docstring text to 160 characters.
 - `search_symbols` searches only indexed symbols (names, qualified names, signatures, docstrings, bounded symbol context) and keeps its existing ranking. `search_files` is a separate additive interface over indexed file names, import lines, and a bounded 16,000-character source excerpt per file; it surfaces files with no symbols such as import-only files, setup/config chunks, and glue code. Queries use FTS5 with AND-first, OR-supplement natural-language/literal matching and concise bounded snippets.
 - `index_repo` detects an already-complete index whose file manifest and skipped-file cache are unchanged and returns `reused=true` without re-hashing, reparsing, or relinking. Incomplete/failed indexes are never reused; changed or deleted files fall back to the incremental update path.
@@ -317,7 +329,7 @@ Notes:
 - `find_callers` and `analyze_blast_radius` query resolved edge IDs, so an exact import target is not replaced by a same-named symbol in another module. `NAME_FALLBACK` and `UNRESOLVED` remain visible in the tier field.
 - `analyze_blast_radius` is a breadth-first walk over resolved reverse edges, depth-capped at 5.
 - `run_compact_cmd` executes a shell command with `start_new_session=True`, caps captured stdout/stderr at 4 MiB each, kills the process group on timeout/overflow, labels stderr with `[stderr]` when present, and deterministically compresses long output within `max_tokens`. Short outputs bypass compression. Compression telemetry stays available through `get_token_savings`. It is a local terminal capability: only expose the server to workspaces you trust.
-- `audit_candidates` is a session-scoped retrieval-funnel check. It records files surfaced by `search_symbols`, `search_files`, `find_callers`, `find_callees`, and `analyze_blast_radius`, and files inspected via `get_symbol_body`/`get_file_slice`; explicit `index_repo` calls reset the audit. Pass your planned final filenames as `selected_files` to flag uninspected surfaced candidates, selected-but-uninspected files, and inspected-but-omitted files before answering.
+- `audit_candidates` is a session-scoped retrieval-funnel check. It records files surfaced by `search_symbols`, `search_files`, `investigate_issue`, `find_callers`, `find_callees`, and `analyze_blast_radius`, and files inspected via `get_symbol_body`/`get_file_slice`/`investigate_issue`; explicit `index_repo` calls reset the audit. `top_uninspected` prioritizes candidates surfaced repeatedly or through call-graph tools. Pass your planned final filenames as `selected_files` to flag uninspected surfaced candidates, selected-but-uninspected files, and inspected-but-omitted files before answering; `strict=true` turns warnings into a tool error for final verification.
 
 ---
 

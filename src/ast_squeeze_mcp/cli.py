@@ -37,6 +37,8 @@ def _resolve_db(path: str | None) -> Path:
 def _cmd_serve(args: argparse.Namespace) -> int:
     db = _resolve_db(args.db)
     os.environ["AST_SQUEEZE_DB"] = str(db)
+    if getattr(args, "no_shell", False):
+        os.environ["AST_SQUEEZE_DISABLE_SHELL"] = "1"
     if ensure_gitignore(Path.cwd()):
         print("Added .ast-squeeze/ to .gitignore", file=sys.stderr)
     from .server import create_server  # imported after env is set
@@ -210,15 +212,20 @@ AGENT_INSTRUCTIONS = (
     "reload SKILL.md.\n"
     "- Call the ast-squeeze tools directly by tool name (`index_repo`, `search_symbols`, "
     "`search_files`,\n"
-    "  `get_symbol_body`, `get_file_slice`, `find_callers`, `find_callees`, "
-    "`analyze_blast_radius`). Do not call `search()` or any tool-discovery function to "
-    "look for them.\n"
+    "  `investigate_issue`, `get_symbol_body`, `get_file_slice`, `find_callers`, "
+    "`find_callees`, `analyze_blast_radius`). Do not call `search()` or any tool-discovery "
+    "function to look for them.\n"
     "- Query tools auto-index the workspace when `auto_sync=true` (the default), so do "
     "not call `index_repo` by default. Call it only for an explicit pre-index, retry "
     "after an indexing error, or when a query reports the index is unindexed/stale; "
     "an already-complete index is reused.\n"
     "- Always use the concise response format; do not request detailed search results "
     "for routine work.\n"
+    "- For issue-to-edit localization, start with `investigate_issue(query=...)`: it "
+    "ranks candidates from symbol/file search, expands caller/callee files, and returns "
+    "bounded source excerpts in one call. Review its candidates and use `search_symbols`, "
+    "`search_files`, and graph tools for follow-up; inspect top prioritized candidates "
+    "before more paraphrase searches.\n"
     "- `search_symbols` searches indexed symbol names, qualified names, signatures, "
     "docstrings, and bounded symbol context; it does not search arbitrary file text. "
     "Use targeted symbol queries rather than repeated speculative reformulations. There "
@@ -250,8 +257,9 @@ AGENT_INSTRUCTIONS = (
     "sibling handlers/variants, and direct imports/reexports for strong candidates; "
     "include every supported relevant file up to five. Call "
     "`audit_candidates(selected_files=[...])` before finalizing and resolve every "
-    "warning: inspect plausible uninspected candidates, include inspected files on the "
-    "failing path, or drop unsupported selections. An inspected file on the failing "
+    "warning: inspect `top_uninspected`/plausible candidates, include inspected files on "
+    "the failing path, or drop unsupported selections; use `strict=true` for a final "
+    "verification after resolving warnings. An inspected file on the failing "
     "path must be included unless it is clearly unrelated or a false positive. Do not "
     "omit a relevant file merely because another appears to be the primary "
     "implementation, and do not blindly include uninspected or unsupported files.\n"
@@ -300,7 +308,7 @@ def _opencode_config_path(cwd: Path, *, global_: bool, explicit: str | None) -> 
 
 
 def _merge_opencode_config(
-    config: dict[str, Any], *, command: str, skill_instruction: str
+    config: dict[str, Any], *, command: str, skill_instruction: str, no_shell: bool = False
 ) -> None:
     config.setdefault("$schema", "https://opencode.ai/config.json")
     mcp = config.setdefault("mcp", {})
@@ -337,19 +345,26 @@ def _merge_opencode_config(
     permissions = config.setdefault("permissions", [])
     if not isinstance(permissions, list):
         raise ValueError('"permissions" in opencode config must be an array')
-    if not any(
-        isinstance(rule, dict)
-        and rule.get("action") == "ast-squeeze_run_compact_cmd"
-        and rule.get("resource") == "*"
-        for rule in permissions
-    ):
+    shell_rule = next(
+        (
+            rule
+            for rule in permissions
+            if isinstance(rule, dict)
+            and rule.get("action") == "ast-squeeze_run_compact_cmd"
+            and rule.get("resource") == "*"
+        ),
+        None,
+    )
+    if shell_rule is None:
         permissions.append(
             {
                 "action": "ast-squeeze_run_compact_cmd",
                 "resource": "*",
-                "effect": "ask",
+                "effect": "deny" if no_shell else "ask",
             }
         )
+    elif no_shell:
+        shell_rule["effect"] = "deny"
     if not any(
         isinstance(rule, dict)
         and rule.get("action") == "skill"
@@ -365,15 +380,82 @@ def _merge_opencode_config(
         )
 
 
-def _cmd_install(args: argparse.Namespace) -> int:
-    if args.client != "opencode":
-        print(f"Unsupported client: {args.client}", file=sys.stderr)
-        return 2
-    source = _skill_source()
-    if source is None:
-        print("skills/ast-squeeze/SKILL.md not found in this checkout.", file=sys.stderr)
-        return 1
-    cwd = Path.cwd().resolve()
+def _resolve_server_command() -> str:
+    command = shutil.which("ast-squeeze-mcp")
+    if command:
+        return command
+    argv0 = Path(sys.argv[0])
+    return (
+        str(argv0.resolve())
+        if argv0.name.startswith("ast-squeeze-mcp")
+        else "ast-squeeze-mcp"
+    )
+
+
+def _write_with_backup(
+    path: Path, text: str, *, no_backup: bool
+) -> tuple[Path | None, str | None]:
+    backup_path: Path | None = None
+    if path.exists() and not no_backup:
+        backup_path = path.with_name(path.name + ".bak")
+        try:
+            shutil.copy2(path, backup_path)
+        except OSError as exc:
+            return None, f"Cannot back up {path}: {exc}"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        return None, f"Cannot write {path}: {exc}"
+    return backup_path, None
+
+
+def _merge_generic_mcp_config(
+    config: dict[str, Any], *, command: str, no_shell: bool = False
+) -> None:
+    servers = config.setdefault("mcpServers", {})
+    if not isinstance(servers, dict):
+        raise ValueError('"mcpServers" in config must be an object')
+    server = servers.get("ast-squeeze")
+    if server is None:
+        server = {"command": command, "args": ["serve"]}
+        servers["ast-squeeze"] = server
+    elif isinstance(server, dict):
+        server.setdefault("command", command)
+        server.setdefault("args", ["serve"])
+    else:
+        raise ValueError('"mcpServers.ast-squeeze" must be an object')
+    if no_shell:
+        env = server.setdefault("env", {})
+        if not isinstance(env, dict):
+            raise ValueError('"mcpServers.ast-squeeze.env" must be an object')
+        env["AST_SQUEEZE_DISABLE_SHELL"] = "1"
+
+
+def _upsert_marked_block(
+    path: Path, content: str, *, no_backup: bool
+) -> tuple[Path | None, str | None]:
+    start = "<!-- ast-squeeze:start -->"
+    end = "<!-- ast-squeeze:end -->"
+    block = f"{start}\n{content.strip()}\n{end}\n"
+    existing = path.read_text(encoding="utf-8") if path.exists() else ""
+    if start in existing and end in existing:
+        prefix, _, remainder = existing.partition(start)
+        _, _, suffix = remainder.partition(end)
+        suffix = suffix.lstrip("\n")
+        updated = prefix + block + (("\n" + suffix) if suffix else "")
+    else:
+        updated = existing + ("\n" if existing and not existing.endswith("\n") else "")
+        updated += (("\n" if existing.strip() else "") + block)
+    return _write_with_backup(path, updated, no_backup=no_backup)
+
+
+def _install_opencode(
+    args: argparse.Namespace,
+    cwd: Path,
+    source: Path,
+    command: str,
+) -> int:
     if args.global_:
         config_dir = Path.home() / ".config" / "opencode"
         skill_destination = config_dir / "skills" / "ast-squeeze" / "SKILL.md"
@@ -388,40 +470,25 @@ def _cmd_install(args: argparse.Namespace) -> int:
     shutil.copy2(source, skill_destination)
     instructions_destination.parent.mkdir(parents=True, exist_ok=True)
     instructions_destination.write_text(AGENT_INSTRUCTIONS, encoding="utf-8")
-
-    command = shutil.which("ast-squeeze-mcp")
-    if not command:
-        argv0 = Path(sys.argv[0])
-        command = (
-            str(argv0.resolve())
-            if argv0.name.startswith("ast-squeeze-mcp")
-            else "ast-squeeze-mcp"
-        )
     config_path = _opencode_config_path(
         cwd, global_=args.global_, explicit=args.config
     )
     try:
         config = _load_opencode_config(config_path)
         _merge_opencode_config(
-            config, command=command, skill_instruction=instructions_path
+            config,
+            command=command,
+            skill_instruction=instructions_path,
+            no_shell=args.no_shell,
         )
     except ValueError as exc:
         print(f"Cannot update {config_path}: {exc}", file=sys.stderr)
         return 2
-
-    backup_path: Path | None = None
-    if config_path.exists() and not args.no_backup:
-        backup_path = config_path.with_name(config_path.name + ".bak")
-        try:
-            shutil.copy2(config_path, backup_path)
-        except OSError as exc:
-            print(f"Cannot back up {config_path}: {exc}", file=sys.stderr)
-            return 2
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    except OSError as exc:
-        print(f"Cannot write {config_path}: {exc}", file=sys.stderr)
+    backup_path, error = _write_with_backup(
+        config_path, json.dumps(config, indent=2) + "\n", no_backup=args.no_backup
+    )
+    if error:
+        print(error, file=sys.stderr)
         return 2
     if not args.global_:
         ensure_gitignore(cwd)
@@ -432,6 +499,150 @@ def _cmd_install(args: argparse.Namespace) -> int:
         print(f"Backup:          {backup_path}")
     print("Next: start OpenCode in this workspace; the first query auto-indexes it.")
     return 0
+
+
+def _install_json_client(
+    args: argparse.Namespace,
+    cwd: Path,
+    source: Path,
+    command: str,
+    client: str,
+) -> int:
+    home = Path.home()
+    if client == "claude-code":
+        base = home / ".claude" if args.global_ else cwd / ".claude"
+        skill_destination = base / "skills" / "ast-squeeze" / "SKILL.md"
+        instruction_path = home / ".claude" / "CLAUDE.md" if args.global_ else cwd / "CLAUDE.md"
+        config_path = Path(args.config).expanduser().resolve() if args.config else (
+            home / ".claude.json" if args.global_ else cwd / ".mcp.json"
+        )
+    elif client == "cursor":
+        base = home / ".cursor" if args.global_ else cwd / ".cursor"
+        skill_destination = base / "skills" / "ast-squeeze" / "SKILL.md"
+        instruction_path = base / "rules" / "ast-squeeze.mdc"
+        config_path = Path(args.config).expanduser().resolve() if args.config else (
+            base / "mcp.json"
+        )
+    else:  # pragma: no cover - guarded by CLI choices
+        print(f"Unsupported client: {client}", file=sys.stderr)
+        return 2
+    skill_destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, skill_destination)
+    try:
+        config = _load_opencode_config(config_path)
+        _merge_generic_mcp_config(config, command=command, no_shell=args.no_shell)
+    except ValueError as exc:
+        print(f"Cannot update {config_path}: {exc}", file=sys.stderr)
+        return 2
+    backup_path, error = _write_with_backup(
+        config_path, json.dumps(config, indent=2) + "\n", no_backup=args.no_backup
+    )
+    if error:
+        print(error, file=sys.stderr)
+        return 2
+    instruction_text = AGENT_INSTRUCTIONS
+    if client == "cursor":
+        instruction_text = (
+            "---\ndescription: ast-squeeze code navigation instructions\nalwaysApply: true\n---\n\n"
+            + AGENT_INSTRUCTIONS
+        )
+    instruction_backup, error = _upsert_marked_block(
+        instruction_path, instruction_text, no_backup=args.no_backup
+    )
+    if error:
+        print(error, file=sys.stderr)
+        return 2
+    if not args.global_:
+        ensure_gitignore(cwd)
+    print(f"Installed skill: {skill_destination}")
+    print(f"Updated instructions: {instruction_path}")
+    print(f"Updated config:  {config_path}")
+    if backup_path is not None:
+        print(f"Backup:          {backup_path}")
+    if instruction_backup is not None:
+        print(f"Instructions backup: {instruction_backup}")
+    print(f"Next: restart {client}; the first query auto-indexes the workspace.")
+    return 0
+
+
+def _install_codex(
+    args: argparse.Namespace,
+    cwd: Path,
+    source: Path,
+    command: str,
+) -> int:
+    home = Path.home()
+    config_path = (
+        Path(args.config).expanduser().resolve()
+        if args.config
+        else home / ".codex" / "config.toml"
+    )
+    instructions_path = home / ".codex" / "AGENTS.md" if args.global_ else cwd / "AGENTS.md"
+    skill_destination = (
+        home / ".codex" / "skills" / "ast-squeeze" / "SKILL.md"
+        if args.global_
+        else cwd / ".codex" / "skills" / "ast-squeeze" / "SKILL.md"
+    )
+    skill_destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, skill_destination)
+    existing = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
+    header = "[mcp_servers.ast-squeeze]"
+    block = (
+        f"{header}\n"
+        f"command = {json.dumps(command)}\n"
+        "args = [\"serve\"]\n"
+    )
+    if args.no_shell:
+        block += 'env = { AST_SQUEEZE_DISABLE_SHELL = "1" }\n'
+    if header not in existing:
+        updated = existing
+        if updated and not updated.endswith("\n"):
+            updated += "\n"
+        if updated.strip():
+            updated += "\n"
+        updated += block
+        backup_path, error = _write_with_backup(
+            config_path, updated, no_backup=args.no_backup
+        )
+        if error:
+            print(error, file=sys.stderr)
+            return 2
+    else:
+        backup_path = None
+    instruction_backup, error = _upsert_marked_block(
+        instructions_path, AGENT_INSTRUCTIONS, no_backup=args.no_backup
+    )
+    if error:
+        print(error, file=sys.stderr)
+        return 2
+    if not args.global_:
+        ensure_gitignore(cwd)
+    print(f"Installed skill: {skill_destination}")
+    print(f"Updated instructions: {instructions_path}")
+    print(f"Updated config:  {config_path}")
+    if backup_path is not None:
+        print(f"Backup:          {backup_path}")
+    if instruction_backup is not None:
+        print(f"Instructions backup: {instruction_backup}")
+    print("Next: restart Codex; the first query auto-indexes the workspace.")
+    return 0
+
+
+def _cmd_install(args: argparse.Namespace) -> int:
+    source = _skill_source()
+    if source is None:
+        print("skills/ast-squeeze/SKILL.md not found in this checkout.", file=sys.stderr)
+        return 1
+    cwd = Path.cwd().resolve()
+    command = _resolve_server_command()
+    if args.client == "opencode":
+        return _install_opencode(args, cwd, source, command)
+    if args.client in {"claude-code", "cursor"}:
+        return _install_json_client(args, cwd, source, command, args.client)
+    if args.client == "codex":
+        return _install_codex(args, cwd, source, command)
+    print(f"Unsupported client: {args.client}", file=sys.stderr)
+    return 2
 
 
 def _cmd_index(args: argparse.Namespace) -> int:
@@ -703,15 +914,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve = sub.add_parser("serve", help="Run the MCP stdio server")
     _add_db_option(serve)
+    serve.add_argument(
+        "--no-shell",
+        action="store_true",
+        help="Disable run_compact_cmd shell execution for this server process",
+    )
     serve.set_defaults(func=_cmd_serve)
 
     install = sub.add_parser(
         "install",
-        help="One-command OpenCode setup: skill, MCP server, instructions, and safe permissions",
+        help="One-command agent client setup: MCP server, instructions/skill, and safe permissions",
     )
     install.add_argument(
         "--client",
-        choices=("opencode",),
+        choices=("opencode", "claude-code", "codex", "cursor"),
         default="opencode",
         help="Agent client to configure (default: opencode)",
     )
@@ -719,12 +935,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--global",
         dest="global_",
         action="store_true",
-        help="Install into ~/.config/opencode instead of the current project",
+        help="Install into the client's global config location where supported",
     )
     install.add_argument(
         "--config",
         default=None,
-        help="Explicit opencode.json/c path to update",
+        help="Explicit client config path to update",
+    )
+    install.add_argument(
+        "--no-shell",
+        action="store_true",
+        help="Configure the client to disable run_compact_cmd shell execution",
     )
     install.add_argument(
         "--no-backup",

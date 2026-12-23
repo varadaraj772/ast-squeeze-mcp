@@ -9,7 +9,8 @@ Official MCP Registry name: `io.github.varadaraj772/ast-squeeze-mcp`
 ## What it does
 
 - Indexes a repository locally into SQLite with Tree-sitter; auto-indexes on the first query; no LSP fleet, daemon, hosted service, embedding API key, or cloud index required.
-- Finds symbols (`search_symbols`), files/imports/source text including symbol-less chunks (`search_files`), bounded definitions/slices (`get_symbol_body`, `get_file_slice`), callers/callees/blast radius (`find_callers`, `find_callees`, `analyze_blast_radius`), and compact terminal output (`run_compact_cmd`).
+- Finds symbols (`search_symbols`), files/imports/source text including symbol-less chunks (`search_files` with `match_line`), one-call ranked issue investigation with excerpts/related files (`investigate_issue`), bounded definitions/slices (`get_symbol_body`, `get_file_slice`), callers/callees/blast radius (`find_callers`, `find_callees`, `analyze_blast_radius`), and compact terminal output (`run_compact_cmd`).
+- One-command client setup: `ast-squeeze-mcp install --client opencode|claude-code|cursor|codex` (optionally `--no-shell`, `--global`, `--config`).
 - Audits the agent retrieval funnel with `audit_candidates(selected_files=[...])`: reports files surfaced by search/graph tools, files inspected, uninspected surfaced candidates, selected-but-uninspected files, and inspected-but-omitted files.
 - Ships an installable agent skill and compact routing instructions (`ast-squeeze-mcp install`) for OpenCode; generic stdio MCP configuration also works with other MCP clients.
 
