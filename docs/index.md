@@ -16,18 +16,16 @@ title: ast-squeeze-mcp
 - Symbol/file/import search, callers/callees/blast radius, bounded source slices, and compact terminal output.
 - **`audit_candidates(selected_files=[...])`** catches files an agent surfaced but never inspected, selected without inspection, or inspected but omitted from the final answer.
 
-## Install (from GitHub)
+## Install (v0.1.0 release)
 
 ```bash
-git clone https://github.com/varadaraj772/ast-squeeze-mcp.git
-cd ast-squeeze-mcp
 python3 -m venv .venv
 source .venv/bin/activate
-pip install .
+pip install https://github.com/varadaraj772/ast-squeeze-mcp/releases/download/v0.1.0/ast_squeeze_mcp-0.1.0-py3-none-any.whl
 ast-squeeze-mcp install
 ```
 
-Then run `ast-squeeze-mcp index .` and connect your MCP client to `ast-squeeze-mcp serve`. See the [README](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/README.md#installation) for OpenCode, Claude Code, Codex, and generic MCP setup.
+Or clone https://github.com/varadaraj772/ast-squeeze-mcp and `pip install .`. Then run `ast-squeeze-mcp index .` and connect your MCP client to `ast-squeeze-mcp serve`. See the [README](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/README.md#installation) for OpenCode, Claude Code, Codex, and generic MCP setup. Official MCP Registry name: `io.github.varadaraj772/ast-squeeze-mcp`.
 
 ## Best fit
 

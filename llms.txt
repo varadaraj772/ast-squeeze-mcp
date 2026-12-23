@@ -3,6 +3,8 @@
 > Open-source, MIT-licensed MCP server for coding agents: zero-setup local AST/file search, call graph, bounded context slices, and a session-level candidate audit for multi-file issue-to-edit localization. Supports Python, TypeScript/TSX, and JavaScript.
 
 Canonical repository: https://github.com/varadaraj772/ast-squeeze-mcp
+Documentation site: https://varadaraj772.github.io/ast-squeeze-mcp/
+Official MCP Registry name: `io.github.varadaraj772/ast-squeeze-mcp`
 
 ## What it does
 
@@ -27,15 +29,15 @@ Canonical repository: https://github.com/varadaraj772/ast-squeeze-mcp
 ## Quick start
 
 ```bash
-git clone https://github.com/varadaraj772/ast-squeeze-mcp.git
-cd ast-squeeze-mcp
 python3 -m venv .venv
 source .venv/bin/activate
-pip install .
+pip install https://github.com/varadaraj772/ast-squeeze-mcp/releases/download/v0.1.0/ast_squeeze_mcp-0.1.0-py3-none-any.whl
 ast-squeeze-mcp install
 ast-squeeze-mcp index .
 ast-squeeze-mcp serve
 ```
+
+Or clone https://github.com/varadaraj772/ast-squeeze-mcp and `pip install .`.
 
 ## Key documentation
 

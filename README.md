@@ -7,6 +7,8 @@
 
 **Local, zero-setup MCP context for coding agents with a session-level candidate audit.** No LSP fleet, daemon, hosted service, embedding API key, or cloud code index required.
 
+**Docs:** https://varadaraj772.github.io/ast-squeeze-mcp/ · **MCP Registry:** `io.github.varadaraj772/ast-squeeze-mcp` · **Release:** https://github.com/varadaraj772/ast-squeeze-mcp/releases/tag/v0.1.0
+
 An MCP server that indexes a codebase into a SQLite/FTS5 symbol graph, resolves imports across files, and serves **symbol-level context slices** instead of whole files. It also compresses terminal output and JSON payloads deterministically before they enter an agent's context window.
 
 The problem: code agents usually retrieve context by reading whole files or grepping for text. That burns tokens, loses structure, and scales badly. `ast-squeeze-mcp` extracts definitions and import-aware call edges once, updates them incrementally by content hash, and answers structural queries with bounded slices.
@@ -52,7 +54,15 @@ Indexing flow: walk → hash → skip unchanged → read one bounded file → pa
 
 Python 3.11+.
 
-Clone and install from GitHub (PyPI publication pending):
+Install directly from the GitHub release wheel (PyPI publication pending):
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install https://github.com/varadaraj772/ast-squeeze-mcp/releases/download/v0.1.0/ast_squeeze_mcp-0.1.0-py3-none-any.whl
+```
+
+Or clone and install from source:
 
 ```bash
 git clone https://github.com/varadaraj772/ast-squeeze-mcp.git
