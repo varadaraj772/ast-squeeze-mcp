@@ -648,3 +648,5 @@ Indexed corpus: 16 files, 328 symbols, 2925 edges, 1.3 MiB on disk.
 ## License
 
 MIT. See `LICENSE`.
+
+Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Agent/LLM-readable project summary: [llms.txt](llms.txt) and [AGENTS.md](AGENTS.md). MCP registry metadata: [server.json](server.json).
