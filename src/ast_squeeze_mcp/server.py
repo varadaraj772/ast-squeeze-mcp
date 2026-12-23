@@ -312,9 +312,18 @@ class InvestigateCandidate(BaseModel):
     excerpt: str = ""
 
 
+class InvestigatePointer(BaseModel):
+    file_path: str
+    score: float
+    reasons: list[str]
+    match_line: int = 1
+    symbols: list[str] = Field(default_factory=list)
+
+
 class InvestigateIssueResult(BaseModel):
     query: str
     candidates: list[InvestigateCandidate]
+    other_candidates: list[InvestigatePointer] = Field(default_factory=list)
     related_files: list[str]
     warnings: list[str] = Field(default_factory=list)
     next_step: str = ""
@@ -485,6 +494,242 @@ def _snippet_around_match(text: str, terms: list[str], max_chars: int) -> str:
     suffix = " ..." if end < len(text) else ""
     budget = max(0, max_chars - len(prefix) - len(suffix))
     return f"{prefix}{segment[:budget].rstrip()}{suffix}"
+
+
+_ISSUE_URL_RE = re.compile(r"https?://\S+|www\.\S+")
+_ISSUE_DOMAIN_RE = re.compile(
+    r"\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\."
+    r"(?:com|org|net|io|dev|ai|gov|edu)(?:/\S*)?\b",
+    re.IGNORECASE,
+)
+_ISSUE_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{2,63}")
+_ISSUE_STOPWORDS = frozenset(
+    {
+        "the",
+        "a",
+        "an",
+        "and",
+        "or",
+        "of",
+        "to",
+        "in",
+        "on",
+        "for",
+        "with",
+        "from",
+        "by",
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "being",
+        "it",
+        "its",
+        "this",
+        "that",
+        "these",
+        "those",
+        "as",
+        "at",
+        "if",
+        "then",
+        "than",
+        "so",
+        "such",
+        "can",
+        "could",
+        "would",
+        "should",
+        "will",
+        "not",
+        "no",
+        "yes",
+        "do",
+        "does",
+        "did",
+        "have",
+        "has",
+        "had",
+        "but",
+        "also",
+        "more",
+        "most",
+        "some",
+        "any",
+        "all",
+        "each",
+        "other",
+        "into",
+        "over",
+        "under",
+        "after",
+        "before",
+        "between",
+        "about",
+        "via",
+        "per",
+        "code",
+        "file",
+        "files",
+        "issue",
+        "bug",
+        "fix",
+        "update",
+        "set",
+        "required",
+        "new",
+        "old",
+        "use",
+        "using",
+        "used",
+        "user",
+        "users",
+        "found",
+        "inside",
+        "said",
+        "check",
+        "test",
+        "like",
+        "just",
+        "make",
+        "makes",
+    }
+)
+
+
+def _issue_queries(query: str) -> list[str]:
+    """Derive bounded high-signal search queries from an issue description.
+
+    A full issue includes prose, stack traces, URLs, and code snippets. Searching it
+    as one giant query can bury the exact symbol/file terms. Prioritize explicit
+    backtick/quoted identifiers and code-like tokens, then add useful prose tokens.
+    """
+    cleaned = _ISSUE_URL_RE.sub(" ", query or "")
+    cleaned = _ISSUE_DOMAIN_RE.sub(" ", cleaned)
+    explicit: list[str] = []
+    for span in re.findall(r"`([^`\n]{1,96})`", cleaned):
+        for token in _ISSUE_TOKEN_RE.findall(span):
+            if token.lower() not in _ISSUE_STOPWORDS:
+                explicit.append(token)
+
+    seen: set[str] = set()
+    tokens: list[tuple[float, int, str]] = []
+
+    def consider(token: str, order: int, boost: float = 0.0) -> None:
+        token = token.strip(".")
+        if len(token) < 3 or token.lower() in _ISSUE_STOPWORDS:
+            return
+        if re.fullmatch(r"[0-9a-fA-F]{7,}", token):
+            return
+        if token in seen:
+            return
+        seen.add(token)
+        parts = token.replace(".", "_").split("_")
+        camel = any(part and part[0].isupper() and any(c.islower() for c in part) for part in parts)
+        score = boost
+        score += 40.0 if "_" in token or "." in token else 0.0
+        score += 30.0 if camel else 0.0
+        score += 10.0 if token[0].isalpha() and token[0].isupper() else 0.0
+        score += min(len(token), 24) / 4.0
+        tokens.append((score, order, token))
+
+    order = 0
+    for token in explicit:
+        consider(token, order, boost=100.0)
+        order += 1
+    for token in _ISSUE_TOKEN_RE.findall(cleaned):
+        consider(token, order)
+        order += 1
+    ranked = [
+        token for _score, _order, token in sorted(tokens, key=lambda item: (-item[0], item[1]))
+    ]
+    return ranked[:16]
+
+
+def _issue_search_queries(query: str) -> list[tuple[str, float]]:
+    """Return bounded (query, weight) pairs from issue prose and key tokens."""
+    queries: list[tuple[str, float]] = []
+    seen: set[str] = set()
+
+    def add(text: str, weight: float) -> None:
+        collapsed = " ".join((text or "").split()).strip()
+        if len(collapsed) < 3 or len(collapsed) > 260:
+            return
+        key = collapsed.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        queries.append((collapsed, weight))
+
+    explicit_tokens = {
+        token
+        for span in re.findall(r"`([^`\n]{1,96})`", query or "")
+        for token in _ISSUE_TOKEN_RE.findall(span)
+    }
+
+    def code_like(token: str) -> bool:
+        if token in explicit_tokens or "_" in token or "." in token:
+            return True
+        return any(c.isupper() for c in token[1:]) and any(c.islower() for c in token)
+
+    tokens = _issue_queries(query)
+    signal_tokens = [token for token in tokens if code_like(token)][:12]
+    signal_lower = [token.lower() for token in signal_tokens]
+
+    natural_lines = 0
+    for raw_line in (query or "").splitlines():
+        line = raw_line.strip()
+        if not line or len(line) < 15 or len(line) > 240:
+            continue
+        if line.startswith(
+            (
+                "```",
+                "http",
+                "@",
+                "def ",
+                "class ",
+                "import ",
+                "from ",
+                "return ",
+                "if ",
+                "else:",
+                "try:",
+                "except ",
+                "E ",
+                "item =",
+                "args =",
+                "File \"",
+                "/path/",
+                ">",
+            )
+        ):
+            continue
+        line = _ISSUE_URL_RE.sub(" ", line)
+        line = _ISSUE_DOMAIN_RE.sub(" ", line)
+        line = line.replace("`", " ")
+        if len(line.split()) < 2:
+            continue
+        is_title = natural_lines == 0
+        if not is_title and not any(term in line.lower() for term in signal_lower):
+            continue
+        add(line, 1.2 if is_title else 0.7)
+        natural_lines += 1
+        if natural_lines >= 3:
+            break
+
+    if len(tokens) >= 4:
+        add(" ".join(tokens[:4]), 1.3)
+    if len(tokens) >= 2:
+        add(" ".join(tokens[:2]), 1.2)
+    pair_tokens = signal_tokens[:6]
+    for left in range(len(pair_tokens)):
+        for right in range(left + 1, len(pair_tokens)):
+            add(f"{pair_tokens[left]} {pair_tokens[right]}", 1.15)
+    for token in signal_tokens:
+        add(token, 1.0)
+    return queries[:48]
 
 
 def _match_line(text: str, terms: list[str], query_lower: str) -> int:
@@ -1112,12 +1357,14 @@ def create_server(
         max_tokens: int = 1200,
         auto_sync: bool = True,
     ) -> InvestigateIssueResult:
-        """Run one bounded issue-to-edit investigation: search symbols and file text,
-        merge/rank candidates, expand caller/callee relationships, and return source
-        excerpts for the top candidates. Use this first for multi-file localization,
-        then inspect related or prioritized candidates and call audit_candidates before
-        finalizing. ``limit`` is capped at 20, ``excerpt_lines`` at 80, and
-        ``max_tokens`` per excerpt at 4000."""
+        """Run one bounded issue-to-edit investigation: decompose the issue into
+        high-signal symbol/file queries, merge/rank candidates, expand caller/callee
+        relationships, and return bounded source excerpts for the top candidates plus
+        compact pointers for additional shortlisted candidates. Use this first for
+        multi-file localization, review both candidates and other_candidates, inspect
+        related/prioritized files, and call audit_candidates before finalizing.
+        ``limit`` is capped at 20, ``excerpt_lines`` at 80, and ``max_tokens`` per
+        excerpt at 4000."""
         query_text = (query or "").strip()
         if not query_text:
             raise ToolError("query must not be empty")
@@ -1127,11 +1374,10 @@ def create_server(
         sync = _sync_before_query(db, resource_limits, auto_sync)
         root = db.active_root()
         root_path = Path(root).resolve() if root else Path.cwd().resolve()
-        file_rows = db.search_files(query_text, limit=max(candidate_limit * 2, 10))
-        symbol_rows = db.search_symbols(query_text, limit=max(candidate_limit * 2, 10))
+        queries = _issue_search_queries(query_text) or [(query_text, 1.0)]
 
         candidates: dict[str, dict[str, Any]] = {}
-        surfaced: list[str] = []
+        shortlist: set[str] = set()
 
         def ensure_candidate(file_path: str, match_line: int = 1) -> dict[str, Any]:
             item = candidates.setdefault(
@@ -1139,6 +1385,9 @@ def create_server(
                 {
                     "file_path": file_path,
                     "score": 0.0,
+                    "best": 0.0,
+                    "support": 0.0,
+                    "related_bonus": 0.0,
                     "reasons": [],
                     "match_line": max(1, int(match_line or 1)),
                     "matched_symbols": [],
@@ -1151,31 +1400,42 @@ def create_server(
                 item["match_line"] = max(1, int(match_line))
             return item
 
-        for rank, row in enumerate(file_rows, start=1):
-            hit = _file_hit(row, query_text, detailed=False, repo_root=root)
-            surfaced.append(hit.file_path)
-            item = ensure_candidate(hit.file_path, hit.match_line)
-            item["score"] += 12.0 / rank
-            if "file_search" not in item["reasons"]:
-                item["reasons"].append("file_search")
-            if hit.match_line and item["match_line"] <= 1:
-                item["match_line"] = hit.match_line
-
-        symbol_candidates: list[tuple[float, dict[str, Any]]] = []
-        for rank, row in enumerate(symbol_rows, start=1):
-            hit = _symbol_hit(row, concise=True, repo_root=root)
-            surfaced.append(hit.file_path)
-            item = ensure_candidate(hit.file_path, hit.start_line)
-            item["score"] += 15.0 / rank
-            if "symbol" not in item["reasons"]:
-                item["reasons"].append("symbol")
-            item["matched_symbols"].append(hit)
-            symbol_candidates.append((15.0 / rank, item))
+        seen_symbols: set[tuple[str, int]] = set()
+        for derived_query, weight in queries:
+            file_rows = db.search_files(derived_query, limit=8)
+            symbol_rows = db.search_symbols(derived_query, limit=8)
+            for rank, row in enumerate(file_rows, start=1):
+                hit = _file_hit(row, derived_query, detailed=False, repo_root=root)
+                if rank <= 5:
+                    shortlist.add(hit.file_path)
+                item = ensure_candidate(hit.file_path, hit.match_line)
+                base = weight * 4.0 / (rank + 1)
+                item["best"] = max(float(item["best"]), base)
+                item["support"] = float(item["support"]) + base
+                if "file_search" not in item["reasons"]:
+                    item["reasons"].append("file_search")
+                if hit.match_line and item["match_line"] <= 1:
+                    item["match_line"] = hit.match_line
+            for rank, row in enumerate(symbol_rows, start=1):
+                hit = _symbol_hit(row, concise=True, repo_root=root)
+                if rank <= 5:
+                    shortlist.add(hit.file_path)
+                item = ensure_candidate(hit.file_path, hit.start_line)
+                base = weight * 5.0 / (rank + 1)
+                item["best"] = max(float(item["best"]), base)
+                item["support"] = float(item["support"]) + base
+                if "symbol" not in item["reasons"]:
+                    item["reasons"].append("symbol")
+                symbol_key = (hit.file_path, hit.id)
+                if symbol_key not in seen_symbols and len(item["matched_symbols"]) < 4:
+                    seen_symbols.add(symbol_key)
+                    item["matched_symbols"].append(hit)
 
         related_global: set[str] = set()
-        top_symbol_items = [
-            item for _, item in sorted(symbol_candidates, key=lambda pair: -pair[0])[:5]
-        ]
+        top_symbol_items = sorted(
+            (item for item in candidates.values() if item["matched_symbols"]),
+            key=lambda item: (-float(item["score"]), str(item["file_path"])),
+        )[:5]
         for item in top_symbol_items:
             ids = [int(symbol.id) for symbol in item["matched_symbols"][:2]]
             if not ids:
@@ -1191,18 +1451,51 @@ def create_server(
             related_global.update(related)
             for rel in sorted(related):
                 rel_item = ensure_candidate(rel)
-                rel_item["score"] += 0.5
+                rel_item["related_bonus"] = float(rel_item["related_bonus"]) + 0.5
                 if "caller/callee" not in rel_item["reasons"]:
                     rel_item["reasons"].append("caller/callee")
-            surfaced.extend(sorted(related))
 
-        _record_surfaced(surfaced)
-        if related_global:
-            _record_surfaced(sorted(related_global), priority=True)
+        for item in candidates.values():
+            best = float(item["best"])
+            support = float(item["support"])
+            item["score"] = (
+                best
+                + min(best * 0.4, max(0.0, support - best) * 0.05)
+                + min(float(item["related_bonus"]), 0.5)
+            )
 
-        ordered = sorted(
-            candidates.values(), key=lambda item: (-item["score"], item["file_path"])
-        )[:candidate_limit]
+        ordered_all = sorted(
+            candidates.values(),
+            key=lambda item: (-float(item["score"]), str(item["file_path"])),
+        )
+        ordered = ordered_all[:candidate_limit]
+        primary_paths = {str(item["file_path"]) for item in ordered}
+        other: list[InvestigatePointer] = []
+        remaining = [
+            item for item in ordered_all if str(item["file_path"]) not in primary_paths
+        ]
+        remaining.sort(
+            key=lambda item: (
+                0 if item["file_path"] in shortlist else 1,
+                -float(item["score"]),
+                str(item["file_path"]),
+            )
+        )
+        for item in remaining:
+            rel = str(item["file_path"])
+            other.append(
+                InvestigatePointer(
+                    file_path=rel,
+                    score=round(float(item["score"]), 4),
+                    reasons=list(item["reasons"]),
+                    match_line=max(1, int(item["match_line"])),
+                    symbols=[
+                        str(symbol.name) for symbol in item["matched_symbols"][:3]
+                    ],
+                )
+            )
+            if len(other) >= 32:
+                break
         output: list[InvestigateCandidate] = []
         for item in ordered:
             rel = str(item["file_path"])
@@ -1250,6 +1543,13 @@ def create_server(
                 )
             )
 
+        _record_surfaced(
+            [item.file_path for item in output]
+            + [item.file_path for item in other]
+            + sorted(related_global)
+        )
+        if related_global:
+            _record_surfaced(sorted(related_global), priority=True)
         warnings: list[str] = []
         if not output:
             warnings.append(
@@ -1259,6 +1559,7 @@ def create_server(
         return InvestigateIssueResult(
             query=query_text,
             candidates=output,
+            other_candidates=other,
             related_files=sorted(related_global),
             warnings=warnings,
             next_step=(

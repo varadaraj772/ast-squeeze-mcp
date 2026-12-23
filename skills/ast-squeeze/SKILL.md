@@ -38,7 +38,7 @@ For issue-to-edit localization, start with the high-level bounded investigation:
 investigate_issue(query="billing validate token retry", limit=8, excerpt_lines=30, max_tokens=1200)
 ```
 
-It merges `search_files` and `search_symbols` candidates, expands caller/callee files, returns source excerpts for top candidates, and records inspected files for `audit_candidates`.
+It decomposes the issue into high-signal queries, merges `search_files` and `search_symbols` candidates, expands caller/callee files, returns source excerpts for top candidates plus compact `other_candidates` pointers, and records inspected/surfaced state for `audit_candidates`.
 
 For targeted follow-up:
 
