@@ -299,6 +299,7 @@ class CandidateAuditResult(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     clean: bool = True
     strict_failed: bool = False
+    next_step: str = ""
 
 
 class InvestigateCandidate(BaseModel):
@@ -315,10 +316,8 @@ class InvestigateCandidate(BaseModel):
 
 class InvestigatePointer(BaseModel):
     file_path: str
-    score: float
     reasons: list[str]
     match_line: int = 1
-    symbols: list[str] = Field(default_factory=list)
 
 
 class InvestigateIssueResult(BaseModel):
@@ -1240,12 +1239,16 @@ def create_server(
             "for short exact literal lookups in small files; do not call search_symbols "
             "to confirm one literal hit. After search_files returns relevant snippets, "
             "inspect the strongest candidates with get_file_slice/get_symbol_body before "
-            "repeating near-duplicate searches. Before finalizing multi-file work, audit "
-            "every retrieved/inspected file for independent relevance, include every "
-            "supported wrapper/handler on the failing path, and include strong candidates "
-            "up to five. Call audit_candidates(selected_files=[...]) before finalizing and "
-            "resolve its warnings: inspect top_uninspected/plausible candidates, include "
-            "inspected files on the failing path, or drop unsupported selections. "
+            "repeating near-duplicate searches. Treat investigate_issue excerpts as already "
+            "inspected: do not re-read the same files with built-in read/shell unless missing "
+            "or needing another range. Review other_candidates for additional supported "
+            "files, but do not exhaustively read low-signal surfaced paths. Before "
+            "finalizing multi-file work, audit every retrieved/inspected file for "
+            "independent relevance, include every supported wrapper/handler on the failing "
+            "path, and include all strong candidates up to five—not only the primary one. "
+            "Call audit_candidates(selected_files=[...]) once near the end and resolve its "
+            "warnings, especially selected-but-uninspected and prioritized uninspected "
+            "candidates; use strict=true only for an exhaustive omit/uninspected check. "
             "run_compact_cmd runs shell commands in the given cwd and returns "
             "compact combined stdout/stderr; reserve it for executable commands, tests, "
             "builds, and logs, not file listing or source reads. Treat it as a local tool "
@@ -1353,7 +1356,7 @@ def create_server(
     @server.tool(annotations=_INDEX_WRITE)
     def investigate_issue(
         query: str,
-        limit: int = 8,
+        limit: int = 10,
         excerpt_lines: int = 30,
         max_tokens: int = 1200,
         auto_sync: bool = True,
@@ -1487,15 +1490,11 @@ def create_server(
             other.append(
                 InvestigatePointer(
                     file_path=rel,
-                    score=round(float(item["score"]), 4),
                     reasons=list(item["reasons"]),
                     match_line=max(1, int(item["match_line"])),
-                    symbols=[
-                        str(symbol.name) for symbol in item["matched_symbols"][:3]
-                    ],
                 )
             )
-            if len(other) >= 32:
+            if len(other) >= 24:
                 break
         output: list[InvestigateCandidate] = []
         for item in ordered:
@@ -2022,13 +2021,12 @@ def create_server(
         """Audit the session's retrieval funnel before finalizing an answer.
         Census files surfaced by search/files/graph tools versus files inspected with
         get_symbol_body/get_file_slice. Pass ``selected_files`` (the planned final
-        answer) to flag selected-but-uninspected files and inspected-but-omitted files.
-        ``top_uninspected`` prioritizes candidates surfaced repeatedly or through
-        call-graph tools. Resolve warnings by inspecting plausible uninspected
-        candidates, including inspected files on the failing path, or dropping
-        unsupported selections. With ``strict=true``, warnings keep ``clean=false``
-        and set ``strict_failed=true`` without hiding the actionable warnings behind
-        a tool error."""
+        answer) to flag selected-but-uninspected files and uninspected prioritized
+        (call-graph/repeatedly surfaced) candidates. With ``strict=true``, also report
+        every uninspected surfaced candidate and every inspected-but-omitted file;
+        warnings keep ``clean=false`` and set ``strict_failed=true`` without hiding
+        the actionable payload behind a tool error. ``next_step`` gives the concrete
+        follow-up."""
         with tracker_lock:
             root = _ensure_tracker_locked()
             surfaced = sorted(str(path) for path in tracker["surfaced"])
@@ -2046,16 +2044,18 @@ def create_server(
             ),
         )[:8]
         warnings: list[str] = []
-        if uninspected:
-            preview = ", ".join(top_uninspected)
-            warnings.append(
-                f"{len(uninspected)} surfaced candidate(s) were not inspected; "
-                f"start with: {preview}"
-            )
+        priority_uninspected = [path for path in uninspected if path in priority]
         selected: list[str] | None = None
         omitted_inspected: list[str] = []
         unsupported_selected: list[str] = []
-        if selected_files is not None:
+        if selected_files is None:
+            if uninspected:
+                preview = ", ".join(top_uninspected)
+                warnings.append(
+                    f"{len(uninspected)} surfaced candidate(s) were not inspected; "
+                    f"start with: {preview}"
+                )
+        else:
             selected_set = {
                 normalized
                 for normalized in (
@@ -2066,12 +2066,24 @@ def create_server(
             selected = sorted(selected_set)
             unsupported_selected = sorted(selected_set - inspected_set)
             omitted_inspected = sorted(inspected_set - selected_set)
+            if strict and uninspected:
+                preview = ", ".join(top_uninspected)
+                warnings.append(
+                    f"{len(uninspected)} surfaced candidate(s) were not inspected; "
+                    f"start with: {preview}"
+                )
+            elif priority_uninspected:
+                preview = ", ".join(priority_uninspected[:8])
+                warnings.append(
+                    f"{len(priority_uninspected)} prioritized candidate(s) were "
+                    f"not inspected; start with: {preview}"
+                )
             if unsupported_selected:
                 warnings.append(
                     "selected file(s) were not inspected via ast-squeeze: "
                     + ", ".join(unsupported_selected)
                 )
-            if omitted_inspected:
+            if strict and omitted_inspected:
                 warnings.append(
                     "inspected file(s) were omitted from selection: "
                     + ", ".join(omitted_inspected)
@@ -2088,6 +2100,16 @@ def create_server(
             warnings=warnings,
             clean=not warnings,
             strict_failed=bool(strict and warnings),
+            next_step=(
+                "Selection is clean; finalize your answer."
+                if not warnings
+                else (
+                    "Resolve warnings before finalizing: inspect selected-but-uninspected "
+                    "or prioritized candidates with get_file_slice/get_symbol_body, then "
+                    "rerun audit_candidates(selected_files=[...]); drop selections without "
+                    "evidence. Use strict=true for an exhaustive omit/uninspected check."
+                )
+            ),
         )
 
     @server.tool(annotations=_READ_ONLY)

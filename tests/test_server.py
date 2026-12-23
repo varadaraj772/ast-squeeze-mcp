@@ -516,6 +516,27 @@ def test_investigate_issue_returns_ranked_excerpts_and_tracks_inspection(
     assert "query must not be empty" in empty
 
 
+def test_investigate_issue_caps_output_and_compacts_pointers(
+    tmp_path: Path, monkeypatch
+):
+    repo = tmp_path / "many"
+    repo.mkdir()
+    for index in range(30):
+        (repo / f"doc_{index:04d}.py").write_text(
+            f"def alpha_token_{index}():\n    return 'beta marker {index}'\n",
+            encoding="utf-8",
+        )
+    monkeypatch.chdir(tmp_path)
+    server = create_server(database=Database(tmp_path / "many.db"))
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+    result = call_tool(server, "investigate_issue", {"query": "alpha beta marker"})
+    assert len(result["candidates"]) == 10
+    assert result["other_candidates"]
+    assert len(result["other_candidates"]) <= 24
+    for pointer in result["other_candidates"]:
+        assert set(pointer) == {"file_path", "reasons", "match_line"}
+
+
 def test_audit_candidates_prioritizes_and_supports_strict_mode(server, repo: Path):
     call_tool(server, "index_repo", {"repo_path": str(repo)})
     call_tool(server, "search_files", {"query": "unique_util_marker", "limit": 5})
@@ -527,6 +548,7 @@ def test_audit_candidates_prioritizes_and_supports_strict_mode(server, repo: Pat
     assert strict_result["strict_failed"] is True
     assert strict_result["clean"] is False
     assert "surfaced candidate" in strict_result["warnings"][0]
+    assert "Resolve warnings" in strict_result["next_step"]
 
 
 def test_audit_candidates_tracks_funnel_and_selection(server, repo: Path):
@@ -555,6 +577,26 @@ def test_audit_candidates_tracks_funnel_and_selection(server, repo: Path):
     assert checked["clean"] is False
     assert any("not inspected via ast-squeeze" in item for item in checked["warnings"])
 
+    # Normal audits with a selection ignore low-signal unread files and inspected
+    # omissions; strict turns those into exhaustive advisories.
+    call_tool(server, "get_file_slice", {"file_path": "pkg/core.py"})
+    normal = call_tool(
+        server,
+        "audit_candidates",
+        {"selected_files": ["pkg/util.py"]},
+    )
+    assert normal["omitted_inspected"] == ["pkg/core.py"]
+    assert normal["clean"] is True
+    assert normal["warnings"] == []
+    exhaustive = call_tool(
+        server,
+        "audit_candidates",
+        {"selected_files": ["pkg/util.py"], "strict": True},
+    )
+    assert exhaustive["clean"] is False
+    assert exhaustive["strict_failed"] is True
+    assert any("omitted from selection" in item for item in exhaustive["warnings"])
+
     # Explicit re-index resets the session's candidate audit.
     call_tool(server, "index_repo", {"repo_path": str(repo), "force": True})
     call_tool(server, "search_files", {"query": "unique_util_marker", "limit": 5})
@@ -570,6 +612,24 @@ def test_audit_candidates_tracks_funnel_and_selection(server, repo: Path):
     assert clean["unsupported_selected"] == []
     assert clean["warnings"] == []
     assert clean["clean"] is True
+    assert clean["strict_failed"] is False
+    assert clean["next_step"] == "Selection is clean; finalize your answer."
+
+
+def test_audit_candidates_selection_flags_uninspected_priority_candidate(
+    server, repo: Path
+):
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+    call_tool(server, "search_files", {"query": "unique_util_marker", "limit": 5})
+    call_tool(server, "get_file_slice", {"file_path": "pkg/util.py"})
+    call_tool(server, "find_callers", {"symbol_name": "parse_config"})
+    audit = call_tool(
+        server,
+        "audit_candidates",
+        {"selected_files": ["pkg/util.py"]},
+    )
+    assert audit["clean"] is False
+    assert any("prioritized candidate" in item for item in audit["warnings"])
 
 
 def test_body_validation_errors_and_compatible_argument_forms(server, repo: Path):

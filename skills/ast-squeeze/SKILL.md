@@ -35,10 +35,10 @@ Follow this order and stop when you have enough evidence.
 For issue-to-edit localization, start with the high-level bounded investigation:
 
 ```text
-investigate_issue(query="billing validate token retry", limit=8, excerpt_lines=30, max_tokens=1200)
+investigate_issue(query="billing validate token retry", limit=10, excerpt_lines=30, max_tokens=1200)
 ```
 
-It decomposes the issue into high-signal queries, merges `search_files` and `search_symbols` candidates, expands caller/callee files, returns source excerpts for top candidates plus compact `other_candidates` pointers, and records inspected/surfaced state for `audit_candidates`.
+It decomposes the issue into high-signal queries, merges `search_files` and `search_symbols` candidates, expands caller/callee files, returns source excerpts for top candidates plus compact `other_candidates` pointers, and records inspected/surfaced state for `audit_candidates`. Treat non-empty excerpts as already inspected—do not re-read the same files with `read`/`sed` or another slice unless missing/truncated or needing a different range. Review `other_candidates` for additional supported files, but do not exhaustively read low-signal surfaced paths. Prefer AST/file tools over built-in grep/read/glob and keep total exploration bounded. When multiple files may be involved, include all supported candidates up to five—do not stop at the first or primary match.
 
 For targeted follow-up:
 
@@ -87,7 +87,7 @@ Use a `symbol_id` from a graph result when names collide. Do not pass both `symb
 
 ### 4. Audit candidates before final answer
 
-For multi-file issues, enumerate every distinct file whose symbols or contents were retrieved/inspected and every file from graph results. Inspect `top_uninspected` and plausible uninspected candidates first, verify each independently supports the issue, follow callers/callees and sibling handlers/variants where relevant, account for strong candidates, and include every supported file up to five. Call `audit_candidates(selected_files=[...])` before finalizing and resolve every warning: inspect prioritized/plausible uninspected candidates, include inspected files on the failing path, or drop unsupported selections. Use `audit_candidates(selected_files=[...], strict=true)` for a final clean check when supported by your client. An inspected file on the failing path must be included unless it is clearly unrelated or a false positive. Do not omit a relevant file merely because another appears primary, and do not include files without evidence.
+For multi-file issues, enumerate every distinct file whose symbols or contents were retrieved/inspected and every file from graph results. Inspect `top_uninspected` and plausible uninspected candidates first, verify each independently supports the issue, follow callers/callees and sibling handlers/variants where relevant, account for strong candidates, and include every supported file up to five. Call `audit_candidates(selected_files=[...])` once near the end and resolve its warnings: review `top_uninspected`/plausible candidates and include inspected files on the failing path that support the issue; drop unsupported selections instead of reading every low-signal surfaced path. Use `audit_candidates(selected_files=[...], strict=true)` only for an exhaustive final verification after resolving warnings. An inspected file on the failing path must be included unless it is clearly unrelated or a false positive. Do not omit a relevant file merely because another appears primary, and do not include files without evidence.
 
 ### 5. Compress terminal evidence
 
@@ -112,7 +112,7 @@ Use only for executable commands, tests, builds, and logs. This strips ANSI, col
 ## Minimal example
 
 ```text
-investigate_issue(query="invoice total retry configuration", limit=8)
+investigate_issue(query="invoice total retry configuration", limit=10)
 search_symbols(query="invoice total retry", limit=5)
 search_files(query="install_requires setup retry configuration")
 find_callers(symbol_name="InvoiceService.recompute_invoice_total")
