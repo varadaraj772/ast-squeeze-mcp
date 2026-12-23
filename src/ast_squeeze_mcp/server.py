@@ -298,6 +298,7 @@ class CandidateAuditResult(BaseModel):
     unsupported_selected: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     clean: bool = True
+    strict_failed: bool = False
 
 
 class InvestigateCandidate(BaseModel):
@@ -2025,7 +2026,9 @@ def create_server(
         ``top_uninspected`` prioritizes candidates surfaced repeatedly or through
         call-graph tools. Resolve warnings by inspecting plausible uninspected
         candidates, including inspected files on the failing path, or dropping
-        unsupported selections. With ``strict=true``, warnings raise a tool error."""
+        unsupported selections. With ``strict=true``, warnings keep ``clean=false``
+        and set ``strict_failed=true`` without hiding the actionable warnings behind
+        a tool error."""
         with tracker_lock:
             root = _ensure_tracker_locked()
             surfaced = sorted(str(path) for path in tracker["surfaced"])
@@ -2073,8 +2076,6 @@ def create_server(
                     "inspected file(s) were omitted from selection: "
                     + ", ".join(omitted_inspected)
                 )
-        if strict and warnings:
-            raise ToolError("Candidate audit failed: " + " | ".join(warnings))
         return CandidateAuditResult(
             repo_root=root,
             surfaced=surfaced,
@@ -2086,6 +2087,7 @@ def create_server(
             unsupported_selected=unsupported_selected,
             warnings=warnings,
             clean=not warnings,
+            strict_failed=bool(strict and warnings),
         )
 
     @server.tool(annotations=_READ_ONLY)

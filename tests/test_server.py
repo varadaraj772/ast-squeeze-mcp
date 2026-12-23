@@ -523,9 +523,10 @@ def test_audit_candidates_prioritizes_and_supports_strict_mode(server, repo: Pat
     audit = call_tool(server, "audit_candidates", {})
     assert audit["top_uninspected"]
     assert "pkg/core.py" in audit["top_uninspected"]  # graph-priority candidate ranks first
-    strict_error = call_tool_error(server, "audit_candidates", {"strict": True})
-    assert "Candidate audit failed" in strict_error
-    assert "surfaced candidate" in strict_error
+    strict_result = call_tool(server, "audit_candidates", {"strict": True})
+    assert strict_result["strict_failed"] is True
+    assert strict_result["clean"] is False
+    assert "surfaced candidate" in strict_result["warnings"][0]
 
 
 def test_audit_candidates_tracks_funnel_and_selection(server, repo: Path):
