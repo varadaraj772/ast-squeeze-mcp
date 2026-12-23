@@ -1,0 +1,49 @@
+---
+layout: default
+title: ast-squeeze-mcp
+---
+
+# ast-squeeze-mcp
+
+**Local, zero-setup MCP context for coding agents—with a session-level candidate audit. No LSP fleet, daemon, hosted service, embedding API key, or cloud code index required.**
+
+[GitHub repository](https://github.com/varadaraj772/ast-squeeze-mcp) · [README](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/README.md) · [Comparisons](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/docs/ALTERNATIVES.md) · [Product position](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/PRODUCT.md)
+
+## What it does
+
+- Tree-sitter + SQLite index for Python, TypeScript/TSX, and JavaScript.
+- Auto-indexes on the first query; incremental updates by content hash.
+- Symbol/file/import search, callers/callees/blast radius, bounded source slices, and compact terminal output.
+- **`audit_candidates(selected_files=[...])`** catches files an agent surfaced but never inspected, selected without inspection, or inspected but omitted from the final answer.
+
+## Install (from GitHub)
+
+```bash
+git clone https://github.com/varadaraj772/ast-squeeze-mcp.git
+cd ast-squeeze-mcp
+python3 -m venv .venv
+source .venv/bin/activate
+pip install .
+ast-squeeze-mcp install
+```
+
+Then run `ast-squeeze-mcp index .` and connect your MCP client to `ast-squeeze-mcp serve`. See the [README](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/README.md#installation) for OpenCode, Claude Code, Codex, and generic MCP setup.
+
+## Best fit
+
+Small-to-medium engineering teams and enterprise platform teams deploying coding agents in fresh checkouts, CI, sandboxes, worktrees, or small/medium workspaces—especially multi-file issue-to-edit localization.
+
+**Not a replacement for** Serena (LSP symbol editing/refactoring), Sourcegraph (enterprise cross-repo search), code-review-graph/codebase-memory-mcp (large-repo persistent graph/review platforms), or Aider's repo map. See [Alternatives](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/docs/ALTERNATIVES.md) for an honest comparison.
+
+## Core tools
+
+| Tool | Purpose |
+|---|---|
+| `search_symbols` | Indexed symbol names, signatures, docstrings |
+| `search_files` | File names, imports, bounded source text including symbol-less chunks |
+| `get_symbol_body` / `get_file_slice` | Bounded source slices |
+| `find_callers` / `find_callees` / `analyze_blast_radius` | Import-aware graph relationships |
+| `audit_candidates` | Session retrieval-funnel audit and final coverage warnings |
+| `run_compact_cmd` | Compact executable test/build/log output |
+
+MIT licensed. Source and issues: [github.com/varadaraj772/ast-squeeze-mcp](https://github.com/varadaraj772/ast-squeeze-mcp).
