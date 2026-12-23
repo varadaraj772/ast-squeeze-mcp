@@ -17,12 +17,12 @@ title: ast-squeeze-mcp
 - **`audit_candidates(selected_files=[...])`** catches files an agent surfaced but never inspected, selected without inspection, or inspected but omitted from the final answer; prioritized `top_uninspected` and optional `strict=true`.
 - One-command setup for OpenCode, Claude Code, Codex, and Cursor with optional `--no-shell`.
 
-## Install (v0.2.0 release)
+## Install (v0.2.1 release)
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install https://github.com/varadaraj772/ast-squeeze-mcp/releases/download/v0.2.0/ast_squeeze_mcp-0.2.0-py3-none-any.whl
+pip install https://github.com/varadaraj772/ast-squeeze-mcp/releases/download/v0.2.1/ast_squeeze_mcp-0.2.1-py3-none-any.whl
 ast-squeeze-mcp install
 ```
 

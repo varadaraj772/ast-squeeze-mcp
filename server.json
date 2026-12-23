@@ -3,7 +3,7 @@
   "name": "io.github.varadaraj772/ast-squeeze-mcp",
   "title": "AST Squeeze MCP",
   "description": "Local MCP context for coding agents: AST/file search, call graph, bounded slices, candidate audit.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "websiteUrl": "https://varadaraj772.github.io/ast-squeeze-mcp/",
   "repository": {
     "url": "https://github.com/varadaraj772/ast-squeeze-mcp",

@@ -909,7 +909,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="ast-squeeze-mcp",
         description="Incremental AST indexer + deterministic context compressor (MCP).",
     )
-    parser.add_argument("--version", action="version", version="%(prog)s 0.2.0")
+    parser.add_argument("--version", action="version", version="%(prog)s 0.2.1")
     sub = parser.add_subparsers(dest="command", required=True)
 
     serve = sub.add_parser("serve", help="Run the MCP stdio server")
