@@ -28,3 +28,9 @@ pytest -q
 - `pip check`
 - `pytest -q`
 - Build wheel/sdist and run the installed-wheel smoke test from `.github/workflows/ci.yml`.
+
+## Publishing
+
+- **MCP Registry:** the `publish-mcp.yml` workflow publishes `server.json` on version tags (or manual `workflow_dispatch`) using GitHub Actions OIDC.
+- **PyPI:** `publish-pypi.yml` is ready for trusted publishing. Before the first PyPI release, configure a pending trusted publisher at PyPI for project `ast-squeeze-mcp`, repository `varadaraj772/ast-squeeze-mcp`, workflow `publish-pypi.yml`, environment `pypi`; then run the workflow/tag.
+- **GitHub Release:** attach the built wheel/sdist to a `v*` release so users can install directly from GitHub until PyPI is active.
