@@ -613,7 +613,11 @@ def test_audit_candidates_tracks_funnel_and_selection(server, repo: Path):
     assert clean["warnings"] == []
     assert clean["clean"] is True
     assert clean["strict_failed"] is False
-    assert clean["next_step"] == "Selection is clean; finalize your answer."
+    assert clean["next_step"] == (
+        "Selection is clean; finalize using final_files as your final JSON files list: "
+        "pkg/util.py."
+    )
+    assert clean["final_files"] == ["pkg/util.py"]
 
 
 def test_audit_candidates_reviews_explicit_omissions_without_blocking(
@@ -629,8 +633,10 @@ def test_audit_candidates_reviews_explicit_omissions_without_blocking(
         "audit_candidates",
         {"selected_files": ["pkg/core.py"]},
     )
-    assert audit["clean"] is True
+    assert audit["clean"] is False
+    assert audit["strict_failed"] is False
     assert audit["review_omitted"] == ["pkg/util.py"]
+    assert any("pkg/util.py" in item for item in audit["warnings"])
     assert "pkg/util.py" in audit["next_step"]
 
 

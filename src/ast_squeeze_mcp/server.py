@@ -301,6 +301,7 @@ class CandidateAuditResult(BaseModel):
     clean: bool = True
     strict_failed: bool = False
     next_step: str = ""
+    final_files: list[str] = Field(default_factory=list)
 
 
 class InvestigateCandidate(BaseModel):
@@ -1166,6 +1167,8 @@ def create_server(
         "surface_counts": {},
         "priority": set(),
         "related": set(),
+        "candidates": set(),
+        "primary": set(),
         "explicit_inspected": set(),
     }
 
@@ -1189,6 +1192,8 @@ def create_server(
         tracker["surface_counts"] = {}
         tracker["priority"] = set()
         tracker["related"] = set()
+        tracker["candidates"] = set()
+        tracker["primary"] = set()
         tracker["explicit_inspected"] = set()
 
     def _ensure_tracker_locked() -> str:
@@ -1207,7 +1212,12 @@ def create_server(
             _clear_tracker_locked()
 
     def _record_surfaced(
-        paths: Any, *, priority: bool = False, related: bool = False
+        paths: Any,
+        *,
+        priority: bool = False,
+        related: bool = False,
+        candidate: bool = False,
+        primary: bool = False,
     ) -> None:
         with tracker_lock:
             root = _ensure_tracker_locked()
@@ -1222,6 +1232,10 @@ def create_server(
                     tracker["priority"].add(normalized)
                 if related:
                     tracker["related"].add(normalized)
+                if candidate:
+                    tracker["candidates"].add(normalized)
+                if primary:
+                    tracker["primary"].add(normalized)
 
     def _record_inspected(file_path: str, *, explicit: bool = False) -> None:
         with tracker_lock:
@@ -1260,6 +1274,8 @@ def create_server(
             "Call audit_candidates(selected_files=[...]) once near the end and resolve its "
             "warnings, especially selected-but-uninspected and prioritized uninspected "
             "candidates; use strict=true only for an exhaustive omit/uninspected check. "
+            "Use the audit's final_files as your final JSON files list (plus any supported "
+            "review_omitted files); do not silently drop audited selections. "
             "run_compact_cmd runs shell commands in the given cwd and returns "
             "compact combined stdout/stderr; reserve it for executable commands, tests, "
             "builds, and logs, not file listing or source reads. Treat it as a local tool "
@@ -1572,9 +1588,13 @@ def create_server(
             )
 
         _record_surfaced(
-            [item.file_path for item in output]
-            + [item.file_path for item in other]
-            + sorted(related_global)
+            [item.file_path for item in output],
+            candidate=True,
+            primary=True,
+        )
+        _record_surfaced(
+            [item.file_path for item in other],
+            candidate=True,
         )
         if related_global:
             _record_surfaced(sorted(related_global), priority=True, related=True)
@@ -2061,6 +2081,8 @@ def create_server(
             inspected = sorted(str(path) for path in tracker["inspected"])
             explicit_inspected = set(tracker["explicit_inspected"])
             related = set(tracker["related"])
+            candidates = set(tracker["candidates"])
+            primary = set(tracker["primary"])
             counts = dict(tracker["surface_counts"])
             priority = set(tracker["priority"])
         inspected_set = set(inspected)
@@ -2078,6 +2100,7 @@ def create_server(
         selected: list[str] | None = None
         omitted_inspected: list[str] = []
         review_omitted: list[str] = []
+        final_files: list[str] = []
         unsupported_selected: list[str] = []
         if selected_files is None:
             if uninspected:
@@ -2106,8 +2129,19 @@ def create_server(
             ]
             review_omitted = sorted(
                 review_candidates,
-                key=lambda path: (-int(counts.get(path, 0)), path),
+                key=lambda path: (
+                    0 if path in primary else 1,
+                    0 if path in candidates else 1,
+                    -int(counts.get(path, 0)),
+                    path,
+                ),
             )[:5]
+            final_files = list(selected)
+            for path in review_omitted:
+                if len(final_files) >= 5:
+                    break
+                if path in primary and path not in final_files:
+                    final_files.append(path)
             if strict and uninspected:
                 preview = ", ".join(top_uninspected)
                 warnings.append(
@@ -2130,6 +2164,13 @@ def create_server(
                     "inspected file(s) were omitted from selection: "
                     + ", ".join(omitted_inspected)
                 )
+            if review_omitted:
+                warnings.append(
+                    "explicitly inspected high-signal file(s) were omitted from "
+                    "selection: "
+                    + ", ".join(review_omitted)
+                    + "; include any that independently support the issue."
+                )
         return CandidateAuditResult(
             repo_root=root,
             surfaced=surfaced,
@@ -2145,23 +2186,44 @@ def create_server(
             strict_failed=bool(strict and warnings),
             next_step=(
                 (
-                    "Resolve warnings before finalizing: inspect selected-but-uninspected "
-                    "or prioritized candidates with get_file_slice/get_symbol_body, then "
-                    "rerun audit_candidates(selected_files=[...]); drop selections without "
-                    "evidence. Use strict=true for an exhaustive omit/uninspected check."
-                )
-                if warnings
-                else (
-                    "Selection is clean; finalize your answer."
-                    if not review_omitted
+                    (
+                        "Resolve warnings before finalizing: inspect selected-but-uninspected "
+                        "or prioritized candidates with get_file_slice/get_symbol_body, then "
+                        "rerun audit_candidates(selected_files=[...]); drop selections without "
+                        "evidence."
+                    )
+                    if selected_files is not None
                     else (
-                        "Selection has no blocking warnings. Review explicitly inspected "
-                        "but unselected high-signal candidates: "
-                        + ", ".join(review_omitted)
-                        + "; include any that independently support the issue, otherwise finalize."
+                        "Resolve warnings before finalizing: inspect candidates, then "
+                        "rerun audit_candidates(selected_files=[...])."
                     )
                 )
+                + (
+                    " Use final_files as your final JSON files list: "
+                    + ", ".join(final_files)
+                    + "; never drop files from final_files unless clearly unrelated."
+                    if final_files
+                    else ""
+                )
+                + (
+                    " Review omitted inspected candidates ("
+                    + ", ".join(review_omitted)
+                    + ") and include any that independently support the issue."
+                    if review_omitted
+                    else ""
+                )
+                + " Use strict=true for an exhaustive omit/uninspected check."
+                if warnings
+                else (
+                    "Selection is clean; finalize using final_files as your final JSON "
+                    "files list: "
+                    + ", ".join(final_files)
+                    + "."
+                    if final_files
+                    else "Selection is clean; finalize your answer."
+                )
             ),
+            final_files=final_files,
         )
 
     @server.tool(annotations=_READ_ONLY)
