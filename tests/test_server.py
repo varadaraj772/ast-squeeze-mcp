@@ -616,6 +616,24 @@ def test_audit_candidates_tracks_funnel_and_selection(server, repo: Path):
     assert clean["next_step"] == "Selection is clean; finalize your answer."
 
 
+def test_audit_candidates_reviews_explicit_omissions_without_blocking(
+    server, repo: Path
+):
+    call_tool(server, "index_repo", {"repo_path": str(repo)})
+    call_tool(server, "search_files", {"query": "unique_util_marker", "limit": 5})
+    call_tool(server, "search_files", {"query": "unique_util_marker", "limit": 5})
+    call_tool(server, "get_file_slice", {"file_path": "pkg/util.py"})
+    call_tool(server, "get_file_slice", {"file_path": "pkg/core.py"})
+    audit = call_tool(
+        server,
+        "audit_candidates",
+        {"selected_files": ["pkg/core.py"]},
+    )
+    assert audit["clean"] is True
+    assert audit["review_omitted"] == ["pkg/util.py"]
+    assert "pkg/util.py" in audit["next_step"]
+
+
 def test_audit_candidates_selection_flags_uninspected_priority_candidate(
     server, repo: Path
 ):

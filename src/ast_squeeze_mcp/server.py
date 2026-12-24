@@ -295,6 +295,7 @@ class CandidateAuditResult(BaseModel):
     top_uninspected: list[str] = Field(default_factory=list)
     selected: list[str] | None = None
     omitted_inspected: list[str] = Field(default_factory=list)
+    review_omitted: list[str] = Field(default_factory=list)
     unsupported_selected: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     clean: bool = True
@@ -1164,6 +1165,8 @@ def create_server(
         "inspected": set(),
         "surface_counts": {},
         "priority": set(),
+        "related": set(),
+        "explicit_inspected": set(),
     }
 
     def _candidate_root() -> str:
@@ -1185,6 +1188,8 @@ def create_server(
         tracker["inspected"] = set()
         tracker["surface_counts"] = {}
         tracker["priority"] = set()
+        tracker["related"] = set()
+        tracker["explicit_inspected"] = set()
 
     def _ensure_tracker_locked() -> str:
         root = _candidate_root()
@@ -1201,7 +1206,9 @@ def create_server(
             tracker["root"] = resolved
             _clear_tracker_locked()
 
-    def _record_surfaced(paths: Any, *, priority: bool = False) -> None:
+    def _record_surfaced(
+        paths: Any, *, priority: bool = False, related: bool = False
+    ) -> None:
         with tracker_lock:
             root = _ensure_tracker_locked()
             for path in paths:
@@ -1213,13 +1220,17 @@ def create_server(
                 counts[normalized] = int(counts.get(normalized, 0)) + 1
                 if priority:
                     tracker["priority"].add(normalized)
+                if related:
+                    tracker["related"].add(normalized)
 
-    def _record_inspected(file_path: str) -> None:
+    def _record_inspected(file_path: str, *, explicit: bool = False) -> None:
         with tracker_lock:
             root = _ensure_tracker_locked()
             normalized = _normalize_candidate_path(file_path, root)
             if normalized:
                 tracker["inspected"].add(normalized)
+                if explicit:
+                    tracker["explicit_inspected"].add(normalized)
 
     server = MCPServer(
         name="ast-squeeze-mcp",
@@ -1438,24 +1449,41 @@ def create_server(
         related_global: set[str] = set()
         top_symbol_items = sorted(
             (item for item in candidates.values() if item["matched_symbols"]),
-            key=lambda item: (-float(item["score"]), str(item["file_path"])),
+            key=lambda item: (
+                -max(float(item["best"]), float(item["support"])),
+                -float(item["support"]),
+                str(item["file_path"]),
+            ),
         )[:5]
+        related_tiers = {"SAME_CLASS_OR_FILE", "EXACT_IMPORT"}
         for item in top_symbol_items:
+            if len(related_global) >= 8:
+                break
             ids = [int(symbol.id) for symbol in item["matched_symbols"][:2]]
             if not ids:
                 continue
             related: set[str] = set()
             for row in db.caller_rows_by_callee_ids(ids, limit=12):
-                related.add(_display_path(str(row["file_path"]), root))
+                if str(row.get("resolution_tier") or "") in related_tiers:
+                    related.add(_display_path(str(row["file_path"]), root))
             for row in db.callee_rows_by_caller_ids(ids, limit=12):
-                if row.get("resolved_file_path"):
+                if (
+                    row.get("resolved_file_path")
+                    and str(row.get("resolution_tier") or "") in related_tiers
+                ):
                     related.add(_display_path(str(row["resolved_file_path"]), root))
             related.discard(item["file_path"])
+            related -= related_global
+            remaining = 8 - len(related_global)
+            if remaining <= 0:
+                break
+            if len(related) > remaining:
+                related = set(sorted(related)[:remaining])
             item["related_files"].update(related)
             related_global.update(related)
             for rel in sorted(related):
                 rel_item = ensure_candidate(rel)
-                rel_item["related_bonus"] = float(rel_item["related_bonus"]) + 0.5
+                rel_item["related_bonus"] = float(rel_item["related_bonus"]) + 0.25
                 if "caller/callee" not in rel_item["reasons"]:
                     rel_item["reasons"].append("caller/callee")
 
@@ -1464,8 +1492,8 @@ def create_server(
             support = float(item["support"])
             item["score"] = (
                 best
-                + min(best * 0.4, max(0.0, support - best) * 0.05)
-                + min(float(item["related_bonus"]), 0.5)
+                + 0.35 * max(0.0, support - best)
+                + min(float(item["related_bonus"]), 0.25)
             )
 
         ordered_all = sorted(
@@ -1549,7 +1577,7 @@ def create_server(
             + sorted(related_global)
         )
         if related_global:
-            _record_surfaced(sorted(related_global), priority=True)
+            _record_surfaced(sorted(related_global), priority=True, related=True)
         warnings: list[str] = []
         if not output:
             warnings.append(
@@ -1602,7 +1630,7 @@ def create_server(
             truncated = True
         code = "\n".join(lines[start - 1 : end])
         shown_path = _display_path(str(symbol["file_path"]), db.active_root())
-        _record_inspected(shown_path)
+        _record_inspected(shown_path, explicit=True)
         return SymbolBodyResult(
             symbol_id=int(symbol["id"]),
             name=str(symbol["name"]),
@@ -1661,7 +1689,7 @@ def create_server(
                 raise ToolError(
                     f"start_line={start} is beyond file length ({total_lines} lines) for {relative}"
                 )
-            _record_inspected(relative)
+            _record_inspected(relative, explicit=True)
             return FileSliceResult(
                 file_path=relative,
                 start_line=1,
@@ -1699,7 +1727,7 @@ def create_server(
         if token_capped:
             reasons.append("token_limit")
         actual_end = start + len(kept) - 1 if kept else start - 1
-        _record_inspected(relative)
+        _record_inspected(relative, explicit=True)
         return FileSliceResult(
             file_path=relative,
             start_line=start,
@@ -2031,6 +2059,8 @@ def create_server(
             root = _ensure_tracker_locked()
             surfaced = sorted(str(path) for path in tracker["surfaced"])
             inspected = sorted(str(path) for path in tracker["inspected"])
+            explicit_inspected = set(tracker["explicit_inspected"])
+            related = set(tracker["related"])
             counts = dict(tracker["surface_counts"])
             priority = set(tracker["priority"])
         inspected_set = set(inspected)
@@ -2047,6 +2077,7 @@ def create_server(
         priority_uninspected = [path for path in uninspected if path in priority]
         selected: list[str] | None = None
         omitted_inspected: list[str] = []
+        review_omitted: list[str] = []
         unsupported_selected: list[str] = []
         if selected_files is None:
             if uninspected:
@@ -2066,6 +2097,17 @@ def create_server(
             selected = sorted(selected_set)
             unsupported_selected = sorted(selected_set - inspected_set)
             omitted_inspected = sorted(inspected_set - selected_set)
+            review_candidates = [
+                path
+                for path in explicit_inspected
+                if path not in selected_set
+                and path not in related
+                and int(counts.get(path, 0)) >= 2
+            ]
+            review_omitted = sorted(
+                review_candidates,
+                key=lambda path: (-int(counts.get(path, 0)), path),
+            )[:5]
             if strict and uninspected:
                 preview = ", ".join(top_uninspected)
                 warnings.append(
@@ -2096,18 +2138,28 @@ def create_server(
             top_uninspected=top_uninspected,
             selected=selected,
             omitted_inspected=omitted_inspected,
+            review_omitted=review_omitted,
             unsupported_selected=unsupported_selected,
             warnings=warnings,
             clean=not warnings,
             strict_failed=bool(strict and warnings),
             next_step=(
-                "Selection is clean; finalize your answer."
-                if not warnings
-                else (
+                (
                     "Resolve warnings before finalizing: inspect selected-but-uninspected "
                     "or prioritized candidates with get_file_slice/get_symbol_body, then "
                     "rerun audit_candidates(selected_files=[...]); drop selections without "
                     "evidence. Use strict=true for an exhaustive omit/uninspected check."
+                )
+                if warnings
+                else (
+                    "Selection is clean; finalize your answer."
+                    if not review_omitted
+                    else (
+                        "Selection has no blocking warnings. Review explicitly inspected "
+                        "but unselected high-signal candidates: "
+                        + ", ".join(review_omitted)
+                        + "; include any that independently support the issue, otherwise finalize."
+                    )
                 )
             ),
         )
