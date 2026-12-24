@@ -1267,7 +1267,9 @@ def create_server(
             "repeating near-duplicate searches. Treat investigate_issue excerpts as already "
             "inspected: do not re-read the same files with built-in read/shell unless missing "
             "or needing another range. Review other_candidates for additional supported "
-            "files, but do not exhaustively read low-signal surfaced paths. Before "
+            "files, but do not exhaustively read low-signal surfaced paths: inspect the "
+            "primary candidates plus at most 3 strong other_candidates or about 12 distinct "
+            "files total, and do not scan files sequentially. Before "
             "finalizing multi-file work, audit every retrieved/inspected file for "
             "independent relevance, include every supported wrapper/handler on the failing "
             "path, and include all strong candidates up to five—not only the primary one. "
@@ -1275,7 +1277,8 @@ def create_server(
             "warnings, especially selected-but-uninspected and prioritized uninspected "
             "candidates; use strict=true only for an exhaustive omit/uninspected check. "
             "Use the audit's final_files as your final JSON files list (plus any supported "
-            "review_omitted files); do not silently drop audited selections. "
+            "review_omitted files); do not silently drop audited selections. After "
+            "audit_candidates returns final_files, finalize immediately without more tools. "
             "run_compact_cmd runs shell commands in the given cwd and returns "
             "compact combined stdout/stderr; reserve it for executable commands, tests, "
             "builds, and logs, not file listing or source reads. Treat it as a local tool "
@@ -2140,7 +2143,7 @@ def create_server(
             for path in review_omitted:
                 if len(final_files) >= 5:
                     break
-                if path in primary and path not in final_files:
+                if path in candidates and path not in final_files:
                     final_files.append(path)
             if strict and uninspected:
                 preview = ", ".join(top_uninspected)
