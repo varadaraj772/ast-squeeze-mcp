@@ -233,7 +233,9 @@ AGENT_INSTRUCTIONS = (
     "distinct files total); do not scan files sequentially or keep exploring unrelated "
     "chunks. When multiple files may be involved, include all supported candidates up to "
     "five—do not stop at the first or primary match. After `audit_candidates` returns "
-    "`final_files`, finalize with those files and do not keep calling tools.\n"
+    "`final_files`, finalize with those files and do not keep calling tools. If any tool "
+    "response includes `session_hint` saying the exploration budget is reached, stop "
+    "exploring and finalize with audited candidates.\n"
     "- `search_symbols` searches indexed symbol names, qualified names, signatures, "
     "docstrings, and bounded symbol context; it does not search arbitrary file text. "
     "Use targeted symbol queries rather than repeated speculative reformulations. There "
@@ -920,7 +922,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="ast-squeeze-mcp",
         description="Incremental AST indexer + deterministic context compressor (MCP).",
     )
-    parser.add_argument("--version", action="version", version="%(prog)s 0.2.2")
+    parser.add_argument("--version", action="version", version="%(prog)s 0.2.3")
     sub = parser.add_subparsers(dest="command", required=True)
 
     serve = sub.add_parser("serve", help="Run the MCP stdio server")

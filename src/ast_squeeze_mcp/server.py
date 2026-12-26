@@ -162,6 +162,7 @@ class SearchFilesResult(BaseModel):
     stale: bool = False
     auto_synced: bool = False
     sync_ms: float = 0.0
+    session_hint: str = ""
 
 
 class SymbolBodyResult(BaseModel):
@@ -177,6 +178,7 @@ class SymbolBodyResult(BaseModel):
     code: str
     truncated: bool = False
     ambiguous_matches: int = 0
+    session_hint: str = ""
 
 
 class FileSliceResult(BaseModel):
@@ -187,6 +189,7 @@ class FileSliceResult(BaseModel):
     code: str
     truncated: bool = False
     truncated_reason: str | None = None
+    session_hint: str = ""
 
 
 class CallerHit(BaseModel):
@@ -1246,6 +1249,19 @@ def create_server(
                 if explicit:
                     tracker["explicit_inspected"].add(normalized)
 
+    def _session_hint() -> str:
+        with tracker_lock:
+            _ensure_tracker_locked()
+            explicit_count = len(tracker["explicit_inspected"])
+            inspected_count = len(tracker["inspected"])
+        if explicit_count >= 10 or inspected_count >= 15:
+            return (
+                "Exploration budget reached (10+ distinct files inspected). Stop exploring; "
+                "call audit_candidates(selected_files=[...]) and finalize with final_files. "
+                "Do not inspect more files unless a direct blocker remains."
+            )
+        return ""
+
     server = MCPServer(
         name="ast-squeeze-mcp",
         title="AST Squeeze",
@@ -1278,7 +1294,9 @@ def create_server(
             "candidates; use strict=true only for an exhaustive omit/uninspected check. "
             "Use the audit's final_files as your final JSON files list (plus any supported "
             "review_omitted files); do not silently drop audited selections. After "
-            "audit_candidates returns final_files, finalize immediately without more tools. "
+            "audit_candidates returns final_files, finalize immediately without more tools; "
+            "if any tool response includes a session_hint reporting exploration budget "
+            "reached, obey it and finalize. "
             "run_compact_cmd runs shell commands in the given cwd and returns "
             "compact combined stdout/stderr; reserve it for executable commands, tests, "
             "builds, and logs, not file listing or source reads. Treat it as a local tool "
@@ -1381,6 +1399,7 @@ def create_server(
             stale=sync.stale,
             auto_synced=sync.reindexed,
             sync_ms=sync.scan_ms,
+            session_hint=_session_hint(),
         )
 
     @server.tool(annotations=_INDEX_WRITE)
@@ -1541,7 +1560,7 @@ def create_server(
                     match_line=max(1, int(item["match_line"])),
                 )
             )
-            if len(other) >= 24:
+            if len(other) >= 16:
                 break
         output: list[InvestigateCandidate] = []
         for item in ordered:
@@ -1667,6 +1686,7 @@ def create_server(
             code=code,
             truncated=truncated,
             ambiguous_matches=0,
+            session_hint=_session_hint(),
         )
 
     @server.tool(annotations=_READ_ONLY)
@@ -1721,6 +1741,7 @@ def create_server(
                 code="",
                 truncated=False,
                 truncated_reason=None,
+                session_hint=_session_hint(),
             )
         if start > total_lines:
             raise ToolError(
@@ -1759,6 +1780,7 @@ def create_server(
             code=code,
             truncated=bool(reasons),
             truncated_reason="+".join(reasons) if reasons else None,
+            session_hint=_session_hint(),
         )
 
     @server.tool(annotations=_INDEX_WRITE)

@@ -372,6 +372,7 @@ def test_get_file_slice_bounds_ranges_and_tokens(server, repo: Path):
         "code": "line2\nline3\nline4",
         "truncated": False,
         "truncated_reason": None,
+        "session_hint": "",
     }
     assert str(repo) not in json.dumps(exact)
 

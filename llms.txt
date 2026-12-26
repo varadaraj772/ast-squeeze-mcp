@@ -33,7 +33,7 @@ MCP directory listing: https://mcprush.com/to/ast-squeeze-mcp?ref=badge
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install https://github.com/varadaraj772/ast-squeeze-mcp/releases/download/v0.2.2/ast_squeeze_mcp-0.2.2-py3-none-any.whl
+pip install https://github.com/varadaraj772/ast-squeeze-mcp/releases/download/v0.2.3/ast_squeeze_mcp-0.2.3-py3-none-any.whl
 ast-squeeze-mcp install
 ast-squeeze-mcp index .
 ast-squeeze-mcp serve
