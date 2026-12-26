@@ -5,6 +5,7 @@
 Canonical repository: https://github.com/varadaraj772/ast-squeeze-mcp
 Documentation site: https://varadaraj772.github.io/ast-squeeze-mcp/
 Official MCP Registry name: `io.github.varadaraj772/ast-squeeze-mcp`
+MCP directory listing: https://mcprush.com/to/ast-squeeze-mcp?ref=badge
 
 ## What it does
 
