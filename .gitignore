@@ -16,3 +16,7 @@ htmlcov/
 *.db-shm
 .env
 .DS_Store
+.opencode/
+opencode.json
+benchmarks/agentic_traces_*/
+benchmarks/agentic_results*.json
