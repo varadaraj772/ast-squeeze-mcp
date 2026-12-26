@@ -9,7 +9,7 @@ title: ast-squeeze-mcp
 
 [GitHub repository](https://github.com/varadaraj772/ast-squeeze-mcp) · [README](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/README.md) · [MCP listing](https://mcprush.com/to/ast-squeeze-mcp?ref=badge) · [Comparisons](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/docs/ALTERNATIVES.md) · [Product position](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/PRODUCT.md)
 
-[![AST Squeeze MCP server](https://mcprush.com/badge/ast-squeeze-mcp/card.svg)](https://mcprush.com/to/ast-squeeze-mcp?ref=badge)
+[![AST Squeeze MCP server](https://mcprush.com/badge/ast-squeeze-mcp/card.svg?theme=light)](https://mcprush.com/to/ast-squeeze-mcp?ref=badge)
 
 ## What it does
 
