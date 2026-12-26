@@ -7,7 +7,9 @@ title: ast-squeeze-mcp
 
 **Local, zero-setup MCP context for coding agents—with a session-level candidate audit. No LSP fleet, daemon, hosted service, embedding API key, or cloud code index required.**
 
-[GitHub repository](https://github.com/varadaraj772/ast-squeeze-mcp) · [README](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/README.md) · [Comparisons](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/docs/ALTERNATIVES.md) · [Product position](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/PRODUCT.md)
+[GitHub repository](https://github.com/varadaraj772/ast-squeeze-mcp) · [README](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/README.md) · [MCP listing](https://mcprush.com/to/ast-squeeze-mcp?ref=badge) · [Comparisons](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/docs/ALTERNATIVES.md) · [Product position](https://github.com/varadaraj772/ast-squeeze-mcp/blob/main/PRODUCT.md)
+
+[![AST Squeeze MCP server](https://mcprush.com/badge/ast-squeeze-mcp/card.svg)](https://mcprush.com/to/ast-squeeze-mcp?ref=badge)
 
 ## What it does
 

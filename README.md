@@ -4,6 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![MCP](https://img.shields.io/badge/MCP-compatible-blueviolet.svg)](https://modelcontextprotocol.io/)
+[![AST Squeeze MCP server](https://mcprush.com/badge/ast-squeeze-mcp/card.svg)](https://mcprush.com/to/ast-squeeze-mcp?ref=badge)
 
 **Local, zero-setup MCP context for coding agents with a session-level candidate audit.** No LSP fleet, daemon, hosted service, embedding API key, or cloud code index required.
 
